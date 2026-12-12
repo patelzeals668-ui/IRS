@@ -1,7 +1,7 @@
-import { Alert, Button, Card, Group, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Alert, Button, Card, Group, MultiSelect, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type ExplorerConnection, type ExplorerDatabase, type ExplorerTable, type ExplorerColumn } from '../api'
+import { api, download, type ExplorerConnection, type ExplorerDatabase, type ExplorerTable, type ExplorerColumn } from '../api'
 import { useSession } from '../session'
 import './dashboard.css'
 import { StatusBadge } from '../zeroui/components/StatusBadge/StatusBadge'
@@ -83,6 +83,34 @@ function Trend({rows,column,time}:{rows:Row[];column:number;time:number}) {
   </>
 }
 
+function ArchiveExport({plan}:{plan:Plan}) {
+  const {license} = useSession()
+  const dateInput = (d:Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+  const [from,setFrom] = useState(()=>dateInput(new Date(Date.now()-86400000)))
+  const [to,setTo] = useState(()=>dateInput(new Date(Date.now()+60000)))
+  const [fields,setFields] = useState(()=>[plan.source.timestamp,...plan.fields.filter(f=>f.kind==='number'&&f.name!==plan.cursor&&f.name!==plan.source.timestamp).map(f=>f.name)].slice(0,6))
+  const start = Date.parse(from), end = Date.parse(to)
+  const valid = Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=31*86400000&&fields.length>0
+  const exportRows = useMutation({mutationFn:(format:'pdf'|'xlsx')=>download(root+'/'+plan.id+'/export',{
+    format,from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields})})
+  return <Card withBorder><Stack gap="sm">
+    <Text fw={600}>Export saved machine records</Text>
+    <Text size="sm" c="dimmed">Reports use the local archive even if SQL Server is offline. Filter by when PlantReport recorded the rows (local time shown here, UTC in the report). Source timestamps remain original. End time is exclusive.</Text>
+    <SimpleGrid cols={{base:1,sm:2}}>
+      <TextInput type="datetime-local" label="Archived from" value={from} onChange={e=>setFrom(e.currentTarget.value)}/>
+      <TextInput type="datetime-local" label="Archived until" value={to} onChange={e=>setTo(e.currentTarget.value)}/>
+    </SimpleGrid>
+    <MultiSelect label="Source columns" searchable data={plan.fields.map(f=>f.name)} value={fields} onChange={setFields} maxValues={64}/>
+    <Group>
+      <Button disabled={!valid||fields.length>6||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('pdf')}>PDF</Button>
+      <Button variant="outline" disabled={!valid||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('xlsx')}>Excel</Button>
+    </Group>
+    <Text size="xs" c="dimmed">Maximum 31 days per request; PDF up to 6 source columns and Excel up to 64. Large exports require a smaller period.</Text>
+    {exportRows.error && <Alert color="red">{exportRows.error.message}</Alert>}
+    {exportRows.data && <Text size="sm" c="teal">{exportRows.data}</Text>}
+  </Stack></Card>
+}
+
 function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|null|undefined}) {
   const [pages,setPages] = useState<number[]>([])
   const before = pages.at(-1)
@@ -131,6 +159,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
       </article>)}
     </div>}
     <Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use source times. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
+    <ArchiveExport plan={plan}/>
     <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />
   </>
 }

@@ -103,6 +103,23 @@ public class HistoryTests
     }
 
     [Fact]
+    public void OfflineArchiveReportPreservesSourceValuesAndUsesObservationRange()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var plan = Plan with { Fields=[new Field("LogTime","datetime","datetime"),new Field("Reading","decimal","number")] };
+        db.SetActive(plan);
+        db.Commit(plan,db.State("a"),["[\"2024-03-20T09:16:28.733\",\"123456789012345.123\"]"],null,T);
+        db.Pause("a");
+        var report = ArchiveReport.Build(db,plan,new("xlsx",T.AddSeconds(-1),T.AddSeconds(1),["LogTime","Reading"]));
+        var row = Assert.Single(report.Rows);
+        Assert.Equal("2024-03-20T09:16:28.733",row[1]);
+        Assert.Equal("123456789012345.123",row[2]);
+        Assert.Empty(ArchiveReport.Build(db,plan,new("xlsx",T.AddSeconds(1),T.AddSeconds(2),["Reading"])).Rows);
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>ArchiveReport.Build(db,plan,new("pdf",T.AddSeconds(-1),T.AddSeconds(1),["Missing"])));
+    }
+
+    [Fact]
     public void UsernameIsIndependentOfSiteAndDisplayName()
     {
         using var data = new TempAppData();

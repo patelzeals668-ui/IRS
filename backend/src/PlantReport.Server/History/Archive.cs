@@ -38,6 +38,7 @@ public sealed class Archive(AppPaths paths)
                         CREATE TABLE IF NOT EXISTS Samples(
                           Id INTEGER PRIMARY KEY, Profile TEXT NOT NULL, Observed TEXT NOT NULL, Payload TEXT NOT NULL);
                         CREATE INDEX IF NOT EXISTS SamplePage ON Samples(Profile,Id);
+                        CREATE INDEX IF NOT EXISTS SampleObserved ON Samples(Profile,Observed,Id);
                         """);
                     if (!db.Query<string>("SELECT name FROM pragma_table_info('Profiles')").Contains("Epoch"))
                         db.Execute("ALTER TABLE Profiles ADD COLUMN Epoch INTEGER NOT NULL DEFAULT 0");
@@ -96,6 +97,27 @@ public sealed class Archive(AppPaths paths)
             new { id, limit = before ?? long.MaxValue }).ToList();
     }
 
+    // Range is the local collector's UTC observation time, not inferred PLC timezone.
+    // Refuse oversized exports instead of silently discarding data.
+    public List<Sample> ExportRange(string id, DateTimeOffset from, DateTimeOffset to, int limit)
+    {
+        using var db = Open();
+        var rows = new List<Sample>();
+        long bytes = 0;
+        foreach (var row in db.Query<Sample>("""
+            SELECT Id,Observed,Payload FROM Samples
+            WHERE Profile=@id AND Observed>=@start AND Observed<@end
+            ORDER BY Observed,Id LIMIT @take
+            """, new { id, start=from.ToUniversalTime().ToString("O"), end=to.ToUniversalTime().ToString("O"), take=limit+1 }, buffered:false))
+        {
+            bytes += System.Text.Encoding.UTF8.GetByteCount(row.Payload);
+            if (rows.Count >= limit || bytes > 16*1024*1024)
+                throw new PlantReport.Server.Explorer.ExplorerException(400,"Too many archived records for one export. Select a shorter period.");
+            rows.Add(row);
+        }
+        return rows;
+    }
+
     // Without an ordered identity, compare multisets, preserving multiple identical rows in the same window.
     public static IEnumerable<string> NewRows(IEnumerable<string> previous, IEnumerable<string> current)
     {
@@ -109,7 +131,7 @@ public sealed class Archive(AppPaths paths)
 
     public void Commit(Profile p, Progress previous, List<string> rows, long? cursor, DateTimeOffset now)
     {
-        var time = now.ToString("O");
+        var time = now.ToUniversalTime().ToString("O");
         var added = p.Cursor == null ? NewRows(JsonSerializer.Deserialize<string[]>(previous.Window)!, rows).ToList() : rows;
         using var db = Open();
         using var tx = db.BeginTransaction();

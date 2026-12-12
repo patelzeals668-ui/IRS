@@ -7,7 +7,7 @@
 3. Use a separate PlantReport username. The site is only a label. A second authorized administrator can reset a password in Users. There is no universal fallback login.
 4. Save and test a least-privilege SQL connection in Data Explorer. Have the DBA verify SELECT rights, table size and indexes. Use an indexed reporting view or table with time and an increasing integer identity primary key where possible. Sharing this connection grants access to its archived history. Restrict it to approved users.
 5. Open Dashboard, select the connection and database, then the table and source timestamp. Single choices are detected automatically. Press Start collection. The service records up to four selected sources concurrently and continues after desktop close. Add another source without stopping existing sources; pause only the selected source. Existing history is preserved. The Data Explorer preview remains a separate on-demand read.
-6. Check the latest source time, collection time, read duration and state. Use Older and Newer for saved data. Reports and exports continue to use their original SQL source. Historical pages contain up to 120 rows.
+6. Check the latest source time, collection time, read duration and state. Use Older and Newer for saved data. The original Reports module still reads SQL; Dashboard's Export saved machine records reads the independent local archive and works without a SQL connection. The report range is collector observation time, not the source clock; original source timestamps are included when selected. Historical pages contain up to 120 rows. Archive exports use UTC boundaries, selected columns and bounded row/payload limits; too-large requests are rejected rather than silently truncated.
 
 ## Acceptance and limits
 

@@ -4,6 +4,9 @@ using PlantReport.Server.Audit;
 using PlantReport.Server.Auth;
 using PlantReport.Server.Explorer;
 using PlantReport.Server.History;
+using PlantReport.Server.Data;
+using PlantReport.Server.Licensing;
+using PlantReport.Server.Reports;
 
 namespace PlantReport.Server.Endpoints;
 
@@ -52,6 +55,26 @@ public static class HistoryEndpoints
             return Results.Ok(new { plans, activeIds, statuses, capacity = Archive.MaxActive,
                 active, status = active is null ? null : collector.StatusFor(active) });
         });
+        group.MapPost("/{id}/export", (string id, ArchiveExportRequest req, Archive archive, ExplorerConnectionStore store,
+            ClaimsPrincipal me, SettingsStore settings, LicenseService license, ReportExportService exports, HttpContext ctx, CancellationToken ct) =>
+        {
+            var p = archive.List().Find(x=>x.Id==id);
+            if (p==null || (!me.IsInRole(Roles.Admin) && !store.List(me.UserName()).Any(c=>c.Id==p.Source.Connection)))
+                return Results.NotFound();
+            var result = ArchiveReport.Build(archive,p,req);
+            var context = new ExportContext(new ReportRequest {Database=p.Source.Database,Table=p.Source.Table,Kind=ReportKind.DataLog,
+                From=req.From.UtcDateTime,To=req.To.UtcDateTime,Ascending=true},result,
+                settings.Get(SettingsKeys.SiteName) ?? SettingsKeys.DefaultSiteName,
+                me.FindFirstValue("display_name") ?? me.UserName(), DateTime.Now,
+                license.GetStatus().Mode==LicenseMode.Trial,Program.AppVersion)
+            {
+                FilterDescription=$"Archive observation time UTC (end exclusive); source clock preserved as stored when selected. Source {p.Host}; profile {p.Id}."
+            };
+            ct.ThrowIfCancellationRequested();
+            var export = exports.Generate(context,req.Format,p.Id,"History.Exported",me.UserName(),ctx.ClientIp());
+            ctx.Response.Headers["X-Content-SHA256"]=export.Sha256;
+            return Results.File(export.Bytes,export.ContentType,export.FileName);
+        }).RequireWritable();
         group.MapGet("/{id}", (string id, long? before, Archive archive, ClaimsPrincipal me, ExplorerConnectionStore store) =>
         {
             var p = archive.List().Find(x=>x.Id==id);
