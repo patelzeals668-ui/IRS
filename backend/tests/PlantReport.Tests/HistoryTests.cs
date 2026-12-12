@@ -39,6 +39,33 @@ public class HistoryTests
     }
 
     [Fact]
+    public void PreviousSingleSourceArchiveMigratesWithoutLosingRowsOrCursor()
+    {
+        using var data = new TempAppData();
+        var plan = Plan with { Cursor="ID" };
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(data.Paths.DataDir,"history.db")))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE Profiles(Id TEXT PRIMARY KEY,Definition TEXT NOT NULL,Active INTEGER NOT NULL DEFAULT 0,
+                    LastId INTEGER,Window TEXT NOT NULL DEFAULT '[]',LastPoll TEXT,LastChange TEXT);
+                CREATE UNIQUE INDEX OneActive ON Profiles(Active) WHERE Active=1;
+                CREATE TABLE Samples(Id INTEGER PRIMARY KEY,Profile TEXT NOT NULL,Observed TEXT NOT NULL,Payload TEXT NOT NULL);
+                INSERT INTO Profiles(Id,Definition,Active,LastId) VALUES('a',@definition,1,10);
+                INSERT INTO Samples(Profile,Observed,Payload) VALUES('a','2026-01-01T00:00:00.0000000+00:00','[10]');
+                """;
+            cmd.Parameters.AddWithValue("@definition",System.Text.Json.JsonSerializer.Serialize(plan));
+            cmd.ExecuteNonQuery();
+        }
+        var db = new Archive(data.Paths);
+        Assert.Equal(10L,db.State("a").LastId);
+        Assert.Equal("[10]",Assert.Single(db.Page("a",null)).Payload);
+        db.SetActive(plan with {Id="b"});
+        Assert.Equal(2,db.List(true).Count);
+    }
+
+    [Fact]
     public void MultipleSourcesKeepIndependentCursorsAndPauseDoesNotAffectOthers()
     {
         using var data = new TempAppData();

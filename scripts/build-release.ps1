@@ -3,7 +3,9 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version = '0.1.0',
     [string]$InnoCompiler,
-    [string]$WebView2Installer
+    [string]$WebView2Installer,
+    [ValidateSet('x64','x86')]
+    [string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +13,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
 $solution = Join-Path $root 'backend/PlantReport.sln'
 $stage = Join-Path $artifacts ("publish/" + [Guid]::NewGuid().ToString('N'))
-$installer = Join-Path $artifacts "PlantReport-Setup-$Version.exe"
+$suffix = if ($Architecture -eq 'x86') { '-x86' } else { '' }
+$installer = Join-Path $artifacts "PlantReport-Setup-$Version$suffix.exe"
+if ($Architecture -eq 'x86' -and -not $WebView2Installer) {
+    throw 'For the x86 compatibility candidate, pass the official Microsoft x86 Evergreen Standalone Installer via -WebView2Installer.'
+}
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 function Invoke-ReleaseTool {
@@ -24,9 +30,16 @@ function Invoke-ReleaseTool {
 
 if (-not $InnoCompiler) {
     $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    $InnoCompiler = if ($command) { $command.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+    $InnoCompiler = if ($command) { $command.Source } else {
+        @(
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    }
 }
-if (-not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
+if (-not $InnoCompiler -or -not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
     throw 'Inno Setup 6.3 or later is required. Install it or pass -InnoCompiler with the path to ISCC.exe.'
 }
 $InnoCompiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
@@ -62,7 +75,7 @@ finally {
 Invoke-ReleaseTool dotnet @('restore', $solution)
 Invoke-ReleaseTool dotnet @('build', $solution, '-c', 'Release', '--no-restore', "-p:Version=$Version")
 Invoke-ReleaseTool dotnet @('test', $solution, '-c', 'Release', '--no-build')
-$publish = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', "-p:Version=$Version")
+$publish = @('-c', 'Release', '-r', "win-$Architecture", '--self-contained', 'true', "-p:Version=$Version")
 Invoke-ReleaseTool dotnet (@('publish', (Join-Path $root 'backend/src/PlantReport.Server')) +
     $publish + @("-p:PlantReportWebRoot=$webOutput", '-o', (Join-Path $stage 'Server')))
 Invoke-ReleaseTool dotnet (@('publish', (Join-Path $root 'backend/src/PlantReport.Desktop')) +
@@ -77,6 +90,8 @@ foreach ($file in $required) {
         throw "Missing required publish output $file in $stage."
     }
 }
+
+& (Join-Path $PSScriptRoot 'verify-publish-architecture.ps1') -Server (Join-Path $stage 'Server') -Desktop (Join-Path $stage 'Desktop') -Architecture $Architecture
 
 if (-not $WebView2Installer) {
     $WebView2Installer = Join-Path $stage 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
@@ -122,7 +137,7 @@ if ($thumbprint) {
 }
 
 Invoke-ReleaseTool $InnoCompiler @("/DAppVersion=$Version", "/DSourceDir=$stage",
-    "/DWebView2Installer=$WebView2Installer", (Join-Path $root 'installer/PlantReport.iss'))
+    "/DWebView2Installer=$WebView2Installer", "/DAppArchitecture=$Architecture", (Join-Path $root 'installer/PlantReport.iss'))
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Inno Setup did not produce $installer." }
 
 if ($thumbprint) {
