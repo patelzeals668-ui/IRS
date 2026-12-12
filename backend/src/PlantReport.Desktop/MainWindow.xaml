@@ -8,6 +8,7 @@
         <Border DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="12,5">
             <DockPanel LastChildFill="True">
                 <zero:ZStatusBadge x:Name="NativeServiceBadge" DockPanel.Dock="Left" Width="142" Status="Standby" StatusText="Connecting" AutomationProperties.Name="PlantReport backend: connecting"/>
+                <Button DockPanel.Dock="Right" Margin="10,0,0,0" Padding="12,5" Click="OpenSqlSetup" ToolTip="Configure approved read-only SQL access for the installed Windows service">Local SQL setup</Button>
                 <TextBlock x:Name="NativeEndpoint" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>

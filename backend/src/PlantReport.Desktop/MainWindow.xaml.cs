@@ -246,5 +246,10 @@ public partial class MainWindow : Window
 
     private async void Retry(object sender, RoutedEventArgs e) => await StartAsync();
     private void Exit(object sender, RoutedEventArgs e) => Close();
+    private void OpenSqlSetup(object sender, RoutedEventArgs e)
+    {
+        new LocalSqlSetupWindow { Owner = this }.ShowDialog();
+    }
+
     private void DismissDownload(object sender, RoutedEventArgs e) => DownloadBanner.Visibility = Visibility.Collapsed;
 }
