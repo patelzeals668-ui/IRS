@@ -1,9 +1,16 @@
 <Window x:Class="PlantReport.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:zero="clr-namespace:PlantReport.Desktop.ZeroUI"
         Title="PlantReport" Width="1280" Height="800" MinWidth="720" MinHeight="480"
         WindowStartupLocation="CenterScreen" Icon="Resources/PlantReport.ico">
     <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="12,5">
+            <DockPanel LastChildFill="True">
+                <zero:ZStatusBadge x:Name="NativeServiceBadge" DockPanel.Dock="Left" Width="142" Status="Standby" StatusText="Connecting" AutomationProperties.Name="PlantReport backend: connecting"/>
+                <TextBlock x:Name="NativeEndpoint" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
         <Border x:Name="DownloadBanner" DockPanel.Dock="Bottom" Padding="16,8"
                 Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Visibility="Collapsed">
             <DockPanel>

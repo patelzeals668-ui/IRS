@@ -1,5 +1,6 @@
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
+import './zeroui/core/theme/theme.css'
 import './index.css'
 import { MantineProvider, createTheme } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
@@ -9,7 +10,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 
-const theme = createTheme({ primaryColor: 'blue', defaultRadius: 'md' })
+document.documentElement.dataset.theme = 'light'
+const theme = createTheme({ primaryColor: 'blue', defaultRadius: 'sm', fontFamily: 'Segoe UI, Arial, sans-serif', headings: { fontFamily: 'Segoe UI, Arial, sans-serif' } })
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5 * 60_000, gcTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false } },
 })
