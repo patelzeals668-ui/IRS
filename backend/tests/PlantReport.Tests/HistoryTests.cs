@@ -30,12 +30,86 @@ public class HistoryTests
         var db = new Archive(data.Paths);
         db.SetActive(Plan);
         db.Commit(Plan,db.State("a"),["[1]"],null,T);
-        db.SetActive(null);
+        db.Pause("a");
         db.Commit(Plan,db.State("a"),["[2]"],null,T.AddSeconds(1));
         db.SetActive(Plan with {Id="b"});
         Assert.Single(db.Page("a",null));
         Assert.Empty(db.Page("b",null));
         Assert.Equal("b",Assert.Single(db.List(true)).Id);
+    }
+
+    [Fact]
+    public void PreviousSingleSourceArchiveMigratesWithoutLosingRowsOrCursor()
+    {
+        using var data = new TempAppData();
+        var plan = Plan with { Cursor="ID" };
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(data.Paths.DataDir,"history.db")))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE Profiles(Id TEXT PRIMARY KEY,Definition TEXT NOT NULL,Active INTEGER NOT NULL DEFAULT 0,
+                    LastId INTEGER,Window TEXT NOT NULL DEFAULT '[]',LastPoll TEXT,LastChange TEXT);
+                CREATE UNIQUE INDEX OneActive ON Profiles(Active) WHERE Active=1;
+                CREATE TABLE Samples(Id INTEGER PRIMARY KEY,Profile TEXT NOT NULL,Observed TEXT NOT NULL,Payload TEXT NOT NULL);
+                INSERT INTO Profiles(Id,Definition,Active,LastId) VALUES('a',@definition,1,10);
+                INSERT INTO Samples(Profile,Observed,Payload) VALUES('a','2026-01-01T00:00:00.0000000+00:00','[10]');
+                """;
+            cmd.Parameters.AddWithValue("@definition",System.Text.Json.JsonSerializer.Serialize(plan));
+            cmd.ExecuteNonQuery();
+        }
+        var db = new Archive(data.Paths);
+        Assert.Equal(10L,db.State("a").LastId);
+        Assert.Equal("[10]",Assert.Single(db.Page("a",null)).Payload);
+        db.SetActive(plan with {Id="b"});
+        Assert.Equal(2,db.List(true).Count);
+    }
+
+    [Fact]
+    public void MultipleSourcesKeepIndependentCursorsAndPauseDoesNotAffectOthers()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var first = Plan with { Cursor="ID" };
+        var second = first with { Id="b" };
+        db.SetActive(first);
+        db.SetActive(second);
+        db.Commit(first,db.State("a"),["[10]"],10,T);
+        db.Commit(second,db.State("b"),["[20]"],20,T);
+        Assert.Equal(2,db.List(true).Count);
+        db.Pause("a");
+        Assert.Equal("b",Assert.Single(db.List(true)).Id);
+        var restarted = new Archive(data.Paths);
+        Assert.Equal(10L,restarted.State("a").LastId);
+        Assert.Equal(20L,restarted.State("b").LastId);
+        Assert.Single(restarted.Page("a",null));
+        Assert.Single(restarted.Page("b",null));
+    }
+
+    [Fact]
+    public void InFlightReadCannotCommitAfterPauseAndResume()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        db.SetActive(Plan);
+        var prior = db.State("a");
+        db.Pause("a");
+        db.SetActive(Plan);
+        db.Commit(Plan,prior,["[1]"],null,T);
+        Assert.Empty(db.Page("a",null));
+        db.Commit(Plan,db.State("a"),["[2]"],null,T);
+        Assert.Equal("[2]",Assert.Single(db.Page("a",null)).Payload);
+    }
+
+    [Fact]
+    public void CapacityIsBoundedAndRestartPreservesActiveProfiles()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        for(var i=0;i<Archive.MaxActive;i++) db.SetActive(Plan with {Id=i.ToString()});
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>db.SetActive(Plan with {Id="extra"}));
+        db.SetActive(Plan with {Id="0"});
+        Assert.Equal(Archive.MaxActive,new Archive(data.Paths).List(true).Count);
     }
 
     [Fact]
@@ -53,6 +127,31 @@ public class HistoryTests
         Assert.Equal(121,db.State("a").LastId);
         Assert.Equal("[1]",Assert.Single(db.Page("a",latest.Last().Id)).Payload);
         Assert.Contains("WHERE [ID] > @last ORDER BY [ID] ASC",HistoryReader.Query(plan,true));
+    }
+
+    [Fact]
+    public void LatestQueryReadsCurrentRowRatherThanArchiveCursor()
+    {
+        Assert.EndsWith("ORDER BY [ID] DESC",HistoryReader.LatestQuery(Plan with {Cursor="ID"}));
+        Assert.EndsWith("ORDER BY [LogTime] DESC",HistoryReader.LatestQuery(Plan));
+        Assert.Contains("TOP (1)",HistoryReader.LatestQuery(Plan));
+    }
+
+    [Fact]
+    public void OfflineArchiveReportPreservesSourceValuesAndUsesObservationRange()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var plan = Plan with { Fields=[new Field("LogTime","datetime","datetime"),new Field("Reading","decimal","number")] };
+        db.SetActive(plan);
+        db.Commit(plan,db.State("a"),["[\"2024-03-20T09:16:28.733\",\"123456789012345.123\"]"],null,T);
+        db.Pause("a");
+        var report = ArchiveReport.Build(db,plan,new("xlsx",T.AddSeconds(-1),T.AddSeconds(1),["LogTime","Reading"]));
+        var row = Assert.Single(report.Rows);
+        Assert.Equal("2024-03-20T09:16:28.733",row[1]);
+        Assert.Equal("123456789012345.123",row[2]);
+        Assert.Empty(ArchiveReport.Build(db,plan,new("xlsx",T.AddSeconds(1),T.AddSeconds(2),["Reading"])).Rows);
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>ArchiveReport.Build(db,plan,new("pdf",T.AddSeconds(-1),T.AddSeconds(1),["Missing"])));
     }
 
     [Fact]

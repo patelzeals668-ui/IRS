@@ -6,7 +6,10 @@
   #error SourceDir must point to the release staging directory.
 #endif
 #ifndef WebView2Installer
-  #error WebView2Installer must point to the signed x64 Evergreen Standalone Installer.
+  #error WebView2Installer must point to the signed architecture-matched Evergreen Standalone Installer.
+#endif
+#ifndef AppArchitecture
+  #define AppArchitecture "x64"
 #endif
 #define ServiceName "PlantReport"
 #define ServiceAccount "NT SERVICE\PlantReport"
@@ -25,13 +28,22 @@ DefaultGroupName=PlantReport
 DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
 OutputDir=..\artifacts
+#if AppArchitecture == "x86"
+OutputBaseFilename=PlantReport-Setup-{#AppVersion}-x86
+#else
 OutputBaseFilename=PlantReport-Setup-{#AppVersion}
+#endif
 SetupIconFile=..\backend\src\PlantReport.Desktop\Resources\PlantReport.ico
 UninstallDisplayIcon={app}\Desktop\PlantReport.exe
 Compression=lzma2
 SolidCompression=yes
+#if AppArchitecture == "x86"
+; Do not overwrite an existing 64-bit installation with an x86 candidate.
+ArchitecturesAllowed=x86os
+#else
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
+#endif
 PrivilegesRequired=admin
 ; InitializeSetup enforces the build floor with an actionable message.
 MinVersion=10.0

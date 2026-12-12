@@ -157,7 +157,15 @@ public partial class Program
         });
 
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        var shellFiles = new StaticFileOptions
+        {
+            OnPrepareResponse = context =>
+            {
+                if (context.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+                    context.Context.Response.Headers.CacheControl = "no-store";
+            }
+        };
+        app.UseStaticFiles(shellFiles);
         app.UseAuthentication();
         app.UseAuthorization();
 
@@ -173,6 +181,6 @@ public partial class Program
         app.MapExplorerEndpoints();
         app.MapHistory();
         app.MapFallback("/api/{**path}", () => Results.NotFound());
-        app.MapFallbackToFile("index.html");
+        app.MapFallbackToFile("index.html", shellFiles);
     }
 }

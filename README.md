@@ -2,10 +2,9 @@
 
 See [continuous collection and trial limits](docs/CONTINUOUS-HISTORY.md) for the service-backed Dashboard.
 
-Modern, secure reporting for SQL Server databases written by **Beijer Data Collector (BDC)**:
-audit trails, alarms and data logs/batches, exported to PDF and Excel.
-A
-PlantReport is an independent product. It only **reads** the BDC databases; it does not replace or modify the data collector.
+Industrial live SQL monitoring, local history and PDF/Excel reporting for manufacturing sites, including food, packaging, pharmaceuticals and other plants. Existing PLC/HMI/SCADA/data-collector software remains responsible for writing source measurements. PlantReport reads approved SQL tables and does not replace or modify the PLC or data collector. Beijer-specific reports remain supported.
+
+See [production engineering and Windows compatibility](docs/PRODUCTION-COMPATIBILITY.md) for the current qualification limits and release matrix.
 
 Windows users launch **PlantReport** from the Start menu. The native window embeds the existing React application with Microsoft Edge WebView2 and connects to the local PlantReport Windows service.
 

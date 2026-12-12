@@ -30,6 +30,14 @@ jobs:
           npm run build
       - run: dotnet build backend/PlantReport.sln -c Release
       - run: dotnet test backend/PlantReport.sln -c Release --no-build
+      - name: Publish x86 compatibility candidate and verify native architecture
+        shell: pwsh
+        run: |
+          dotnet publish backend/src/PlantReport.Server -c Release -r win-x86 --self-contained true -o artifacts/compat-x86/Server
+          if ($LASTEXITCODE -ne 0) { throw 'x86 server publish failed' }
+          dotnet publish backend/src/PlantReport.Desktop -c Release -r win-x86 --self-contained true -o artifacts/compat-x86/Desktop
+          if ($LASTEXITCODE -ne 0) { throw 'x86 desktop publish failed' }
+          ./scripts/verify-publish-architecture.ps1 -Server artifacts/compat-x86/Server -Desktop artifacts/compat-x86/Desktop -Architecture x86
 
   installer:
     if: startsWith(github.ref, 'refs/tags/v')

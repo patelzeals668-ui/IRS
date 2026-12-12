@@ -4,6 +4,9 @@ using PlantReport.Server.Audit;
 using PlantReport.Server.Auth;
 using PlantReport.Server.Explorer;
 using PlantReport.Server.History;
+using PlantReport.Server.Data;
+using PlantReport.Server.Licensing;
+using PlantReport.Server.Reports;
 
 namespace PlantReport.Server.Endpoints;
 
@@ -32,22 +35,57 @@ public static class HistoryEndpoints
             return Results.NoContent();
         }).RequireAdmin();
 
+        group.MapPost("/{id}/pause", (string id, Archive archive, ClaimsPrincipal me, AuditTrail audit) =>
+        {
+            if (!archive.List().Any(p => p.Id == id)) return Results.NotFound();
+            audit.Write(me.UserName(),"History.PauseRequested",id);
+            archive.Pause(id);
+            return Results.NoContent();
+        }).RequireAdmin();
+
         group.MapGet("/", (Archive archive, ExplorerConnectionStore store, ClaimsPrincipal me, Collector collector) =>
         {
             var visible = store.List(me.UserName()).Select(c => c.Id).ToHashSet();
             var plans = archive.List().Where(p => me.IsInRole(Roles.Admin) || visible.Contains(p.Source.Connection)).ToArray();
-            var active = archive.List(true).SingleOrDefault()?.Id;
-            var allowed = plans.Any(p => p.Id == active);
-            return Results.Ok(new { plans, active = allowed ? active : null, status = allowed && collector.Status.Id == active ? collector.Status : null });
+            var allowed = plans.Select(p => p.Id).ToHashSet();
+            var activeIds = archive.List(true).Where(p => allowed.Contains(p.Id)).Select(p => p.Id).ToArray();
+            var statuses = activeIds.ToDictionary(id => id, id => collector.StatusFor(id));
+            // Keep the old singular fields for existing clients.
+            var active = activeIds.FirstOrDefault();
+            return Results.Ok(new { plans, activeIds, statuses, capacity = Archive.MaxActive,
+                active, status = active is null ? null : collector.StatusFor(active) });
         });
-        group.MapGet("/{id}", (string id, long? before, Archive archive, ClaimsPrincipal me, ExplorerConnectionStore store) =>
+        group.MapPost("/{id}/export", (string id, ArchiveExportRequest req, Archive archive, ExplorerConnectionStore store,
+            ClaimsPrincipal me, SettingsStore settings, LicenseService license, ReportExportService exports, HttpContext ctx, CancellationToken ct) =>
+        {
+            var p = archive.List().Find(x=>x.Id==id);
+            if (p==null || (!me.IsInRole(Roles.Admin) && !store.List(me.UserName()).Any(c=>c.Id==p.Source.Connection)))
+                return Results.NotFound();
+            var result = ArchiveReport.Build(archive,p,req);
+            var context = new ExportContext(new ReportRequest {Database=p.Source.Database,Table=p.Source.Table,Kind=ReportKind.DataLog,
+                From=req.From.UtcDateTime,To=req.To.UtcDateTime,Ascending=true},result,
+                settings.Get(SettingsKeys.SiteName) ?? SettingsKeys.DefaultSiteName,
+                me.FindFirstValue("display_name") ?? me.UserName(), DateTime.Now,
+                license.GetStatus().Mode==LicenseMode.Trial,Program.AppVersion)
+            {
+                FilterDescription=$"Archive observation time UTC (end exclusive); source clock preserved as stored when selected. Source {p.Host}; profile {p.Id}."
+            };
+            ct.ThrowIfCancellationRequested();
+            var export = exports.Generate(context,req.Format,p.Id,"History.Exported",me.UserName(),ctx.ClientIp());
+            ctx.Response.Headers["X-Content-SHA256"]=export.Sha256;
+            return Results.File(export.Bytes,export.ContentType,export.FileName);
+        }).RequireWritable();
+        group.MapGet("/{id}", (string id, long? before, Archive archive, ClaimsPrincipal me, ExplorerConnectionStore store, Collector collector) =>
         {
             var p = archive.List().Find(x=>x.Id==id);
             if (p==null || (!me.IsInRole(Roles.Admin) && !store.List(me.UserName()).Any(c=>c.Id==p.Source.Connection)))
                 return Results.NotFound();
             var state = archive.State(id);
             var rows = archive.Page(id,before).Select(r=>new { r.Id, r.Observed, values=JsonSerializer.Deserialize<JsonElement>(r.Payload) });
-            return Results.Ok(new { state.LastPoll, state.LastChange, rows });
+            var snapshot = before is null && archive.List(true).Any(x=>x.Id==id) ? collector.SnapshotFor(id) : null;
+            var live = snapshot is null ? null : new { snapshot.ReadUtc,
+                values = snapshot.Payload is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(snapshot.Payload) };
+            return Results.Ok(new { state.LastPoll, state.LastChange, rows, live });
         });
     }
 }
