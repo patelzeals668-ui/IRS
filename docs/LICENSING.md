@@ -1,6 +1,6 @@
 # Licensing
 
-- New installs run a **30-day trial** (max 5 users, exports watermarked "TRIAL VERSION").
+- New installs run a **45-day trial** (max 5 users, exports watermarked "TRIAL VERSION").
 - After the trial, or when a license expires, PlantReport becomes **read-only**: reports can still be previewed,
   but exports and changes are disabled until a valid license is installed.
 - Setting the system clock back by more than 2 hours is detected and also switches to read-only.

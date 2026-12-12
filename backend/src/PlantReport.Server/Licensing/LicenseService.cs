@@ -16,15 +16,15 @@ public sealed record LicenseStatus(
     int MaxUsers,
     DateTimeOffset? ExpiresUtc,
     string MachineCode,
-    string Message);
+    string Message, DateTimeOffset? TrialStartedUtc = null);
 
 /// <summary>
-/// Trial: 30 days from first start, with exports watermarked. Licensed: a signed license key bound to this machine.
+/// Trial: 45 days from initial setup, with exports watermarked. Licensed: a signed license key bound to this machine.
 /// When a trial or license expires the app becomes read-only (on-screen preview still works); it never locks users out.
 /// </summary>
 public sealed class LicenseService(SettingsStore settings, AppPaths paths, IConfiguration config, TimeProvider time)
 {
-    public const int TrialDays = 30;
+    public const int TrialDays = 45;
     public const int TrialMaxUsers = 5;
     private const string FirstRunKey = "license.firstRunUtc";
     private const string LastSeenKey = "license.lastSeenUtc";
@@ -58,10 +58,11 @@ public sealed class LicenseService(SettingsStore settings, AppPaths paths, IConf
         if (clockTampered)
             return Expired(null, "The system clock appears to have been set back. Install a license to continue.");
         if (now >= trialEnd)
-            return Expired(null, "The 30-day trial has ended. The application is read-only until a license is installed.");
+            return Expired(null, $"The {TrialDays}-day trial has ended. The application is read-only until a license is installed.")
+                with { TrialStartedUtc = firstRun, ExpiresUtc = trialEnd };
         var days = (int)Math.Ceiling((trialEnd - now).TotalDays);
         return new LicenseStatus(LicenseMode.Trial, false, days, null, "Trial", null, TrialMaxUsers, trialEnd, MachineCode,
-            $"Trial version: {days} day(s) remaining.");
+            $"Trial version: {days} day(s) remaining.", firstRun);
     }
 
     /// <exception cref="LicenseException">The key is invalid, for another machine, or already expired.</exception>

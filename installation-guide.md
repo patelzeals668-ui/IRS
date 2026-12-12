@@ -178,7 +178,7 @@ The system supports a trial period and licensed operation.
 
 ### Trial mode
 
-- 30-day trial starts on first run
+- 45-day trial starts on first successful administrator setup
 - trial status is shown in the UI
 - exports may be watermarked or subject to the configured read-only behavior after expiry
 

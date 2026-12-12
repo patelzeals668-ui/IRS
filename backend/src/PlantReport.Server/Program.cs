@@ -105,7 +105,6 @@ public partial class Program
     {
         app.Services.GetRequiredService<AppDb>().Initialize();
         app.Services.GetRequiredService<SourceSettingsStore>().Migrate();
-        app.Services.GetRequiredService<LicenseService>().GetStatus(); // starts the trial clock on first run
 
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {

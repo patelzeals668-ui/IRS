@@ -488,3 +488,19 @@ artifacts/
 !backend/src/PlantReport.Licensing/license-public.pem
 frontend/node_modules/
 backend/src/PlantReport.Server/wwwroot/
+
+# Local PlantReport state, database backups and signing material
+.devdata*/
+.install
+*.db
+*.db-*
+*.sqlite*
+*.bak
+*.mdf
+*.ldf
+key-*.xml
+*.key
+*.pem
+!license-public.pem
+.env.*
+!.env.example

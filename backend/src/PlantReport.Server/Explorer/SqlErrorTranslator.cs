@@ -13,12 +13,22 @@ public static class SqlErrorTranslator
 
     public static ExplorerException Translate(SqlException ex, bool connecting)
     {
+        var detail = Describe(ex, connecting);
+        return new ExplorerException(detail.Status, $"SQL {ex.Number}: {detail.Message}");
+    }
+
+    private static ExplorerException Describe(SqlException ex, bool connecting)
+    {
+        if (ex.Number == 26)
+            return new ExplorerException(504, "Named instance not found. Verify the instance name or ask the DBA for its TCP port.");
+        if (ex.Number == 942)
+            return new ExplorerException(409, "The database is offline. Contact the database administrator.");
         if (AuthErrors.Contains(ex.Number))
             return new ExplorerException(400, AuthenticationFailed);
         if (ex.Number == 4060)
             return new ExplorerException(400, "The database could not be opened. Check the database name and that the login has access to it.");
         if (connecting && ex.Message.Contains("certificate", StringComparison.OrdinalIgnoreCase))
-            return new ExplorerException(502, "The server's TLS certificate is not trusted. Enable \"Trust server certificate\" or install a trusted certificate on the SQL Server.");
+            return new ExplorerException(502, "The server's TLS certificate is not trusted. Ask the DBA to verify the server name and certificate chain.");
         if (connecting && (ex.Message.Contains("SSPI", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("Kerberos", StringComparison.OrdinalIgnoreCase)))
             return new ExplorerException(400, "Windows authentication failed. Grant the PlantReport service account access to the SQL Server, or use SQL Server authentication.");
         if (connecting || ex.Number != -2 && NetworkErrors.Contains(ex.Number))

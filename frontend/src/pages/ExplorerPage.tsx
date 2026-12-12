@@ -1,3 +1,4 @@
+import AccessGuide from './explorer/AccessGuide'
 import {
   ActionIcon,
   Alert,
@@ -203,6 +204,7 @@ export default function ExplorerPage() {
 
   const step = !connection ? 0 : !database ? 1 : !table ? 2 : selected.length === 0 ? 3 : !preview ? 4 : 5
   const info = connectionId ? serverInfo[connectionId] : undefined
+  const restricted = databases.data?.filter(d => !d.isSystem && !d.accessible && d.state === 'ONLINE').map(d => d.name) ?? []
   const noConnections = connections.data?.length === 0
 
   return (
@@ -251,7 +253,7 @@ export default function ExplorerPage() {
               <Title order={4}>Connect to a SQL Server</Title>
             </Group>
             <Text size="sm" c="dimmed">
-              Enter the server details. Use a login with read-only rights (db_datareader) where possible.
+              Enter the server details. Use a login with SELECT on approved tables or views.
             </Text>
           </Stack>
           <ConnectionForm isAdmin={user.role === 'Admin'} onConnected={onConnected} />
@@ -323,7 +325,7 @@ export default function ExplorerPage() {
 
       {info && info.writePermissions.length > 0 && (
         <Alert color="yellow" icon={<IconAlertTriangle size={18} />} title="This login can modify data">
-          {info.loginName} has write rights ({info.writePermissions.join(', ')}). PlantReport only ever reads, but a read-only login (db_datareader) is
+          {info.loginName} has write rights ({info.writePermissions.join(', ')}). PlantReport only ever reads, but a login limited to SELECT on approved objects is
           recommended.
         </Alert>
       )}
@@ -359,7 +361,7 @@ export default function ExplorerPage() {
             {info && (
               <Group gap="xs">
                 <Badge variant="light" leftSection={<IconShieldCheck size={12} />} color={info.writePermissions.length ? 'yellow' : 'green'}>
-                  {info.writePermissions.length ? 'Read/write login' : 'Read-only login'}
+                  {info.writePermissions.length ? 'Read/write login' : 'No broad write rights detected'}
                 </Badge>
                 <Text size="xs" c="dimmed">
                   SQL Server {info.serverVersion} {info.edition}
@@ -368,6 +370,9 @@ export default function ExplorerPage() {
             )}
           </Group>
 
+          {restricted.length > 0 && <AccessGuide key={connection.id} databases={restricted} login={info?.loginName}
+            admin={user.role === 'Admin'} busy={test.isPending}
+            retry={() => test.mutate(connection.id, { onSuccess: refreshSchema })} />}
           <SimpleGrid cols={{ base: 1, md: 3 }}>
             <PickList
               testId="database-list"
@@ -383,7 +388,7 @@ export default function ExplorerPage() {
                 key: d.name,
                 label: d.name,
                 disabled: !d.accessible,
-                description: !d.accessible ? (d.state === 'ONLINE' ? 'No access' : d.state.toLowerCase()) : undefined,
+                description: !d.accessible ? (d.state === 'ONLINE' ? 'Access denied · check user mapping' : d.state.toLowerCase()) : undefined,
                 badge: d.isSystem ? (
                   <Badge size="xs" variant="outline" color="gray">
                     system

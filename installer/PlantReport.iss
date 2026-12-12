@@ -33,7 +33,8 @@ SolidCompression=yes
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 PrivilegesRequired=admin
-MinVersion=10.0.19045
+; InitializeSetup enforces the build floor with an actionable message.
+MinVersion=10.0
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
@@ -92,6 +93,21 @@ function GetTickCount64(): Int64;
   external 'GetTickCount64@kernel32.dll stdcall';
 function MoveFileEx(ExistingFile, NewFile: String; Flags: Cardinal): Boolean;
   external 'MoveFileExW@kernel32.dll stdcall';
+
+function InitializeSetup(): Boolean;
+var
+  Version: TWindowsVersion;
+  Reason: String;
+begin
+  GetWindowsVersionEx(Version);
+  Result := (Version.Major > 10) or ((Version.Major = 10) and (Version.Build >= 19045));
+  if not Result then
+  begin
+    Reason := Format('PlantReport requires Windows build 19045 or later. This PC reports build %d. Run winver and share the edition and build with your site administrator before changing this PC.', [Version.Build]);
+    Log(Reason);
+    SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
+  end;
+end;
 
 function ServiceState(): Cardinal;
 var
