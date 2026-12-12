@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="license-public.pem" LogicalName="PlantReport.Licensing.license-public.pem" />
+  </ItemGroup>
+</Project>

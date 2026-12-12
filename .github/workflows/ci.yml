@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Web lint and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - run: dotnet build backend/PlantReport.sln -c Release
+      - run: dotnet test backend/PlantReport.sln -c Release --no-build
+
+  installer:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ${{ vars.PLANTREPORT_WINDOWS_RELEASE_RUNNER || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build Setup.exe
+        shell: pwsh
+        env:
+          PLANTREPORT_SIGNING_THUMBPRINT: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.PLANTREPORT_SIGNING_THUMBPRINT || '' }}
+        run: |
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.1.0' }
+          ./scripts/build-release.ps1 -Version $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlantReport-Setup
+          if-no-files-found: error
+          path: |
+            artifacts/PlantReport-Setup-*.exe
+            artifacts/PlantReport-Setup-*.exe.sha256
+
+  verify-installer:
+    needs: installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PlantReport-Setup
+          path: artifacts
+      - name: Check clean install, repair and uninstall
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          ./scripts/test-installer.ps1 -Installer "./artifacts/PlantReport-Setup-$version.exe" -DisposableMachine

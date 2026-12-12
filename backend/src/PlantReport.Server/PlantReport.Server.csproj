@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\PlantReport.Licensing\PlantReport.Licensing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Dapper" Version="2.1.89" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+    <PackageReference Include="QuestPDF" Version="2026.9.1" />
+    <!-- Override the SQL client's transitive PKCS dependency with the serviced .NET 10 version. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\system-database\app-database\schema.sql" LogicalName="PlantReport.Server.AppDbSchema.sql" Link="Data\schema.sql" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PlantReportWebRoot)' != ''">
+    <Content Remove="wwwroot/**" />
+  </ItemGroup>
+
+  <Target Name="IncludePlantReportReleaseWebAssets" AfterTargets="ComputeFilesToPublish"
+          Condition="'$(PlantReportWebRoot)' != ''">
+    <ItemGroup>
+      <_PlantReportWebFiles Include="$(PlantReportWebRoot)/**/*" />
+      <ResolvedFileToPublish Include="@(_PlantReportWebFiles)">
+        <RelativePath>wwwroot/%(_PlantReportWebFiles.RecursiveDir)%(_PlantReportWebFiles.Filename)%(_PlantReportWebFiles.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+</Project>

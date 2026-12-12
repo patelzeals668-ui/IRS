@@ -1,0 +1,24 @@
+html, body, #root { height: 100%; }
+.report-table td { white-space: nowrap; }
+
+.explorer-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--mantine-radius-sm);
+  border-left: 3px solid transparent;
+}
+.explorer-item:hover:not([data-disabled]) {
+  background: var(--mantine-color-gray-0);
+}
+.explorer-item[data-active] {
+  background: var(--mantine-color-blue-light);
+  border-left-color: var(--mantine-color-blue-filled);
+}
+.explorer-item[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.explorer-column:hover {
+  background: var(--mantine-color-gray-0);
+}
