@@ -22,22 +22,35 @@ public class LicenseServiceTests
     }, priv);
 
     [Fact]
-    public void TrialRunsThirtyDaysThenBecomesReadOnly()
+    public void TrialRunsFortyFiveDaysThenBecomesReadOnly()
     {
         var (data, svc, clock, _) = Create();
         using var _d = data;
         var s = svc.GetStatus();
         Assert.Equal(LicenseMode.Trial, s.Mode);
         Assert.False(s.ReadOnly);
-        Assert.Equal(30, s.DaysRemaining);
+        Assert.Equal(45, s.DaysRemaining);
 
-        clock.Advance(TimeSpan.FromDays(29));
+        clock.Advance(TimeSpan.FromDays(45) - TimeSpan.FromTicks(1));
         Assert.Equal(LicenseMode.Trial, svc.GetStatus().Mode);
 
-        clock.Advance(TimeSpan.FromDays(1));
+        clock.Advance(TimeSpan.FromTicks(1));
         var expired = svc.GetStatus();
         Assert.Equal(LicenseMode.Expired, expired.Mode);
         Assert.True(expired.ReadOnly);
+    }
+
+    [Fact]
+    public void UpgradePreservesOriginalStartAndExtendsOldTrial()
+    {
+        var (data, svc, _, _) = Create();
+        using var scope = data;
+        var original = Start.AddDays(-31);
+        data.Settings.Set("license.firstRunUtc", original.ToString("O"));
+        var status = svc.GetStatus();
+        Assert.Equal(original, status.TrialStartedUtc);
+        Assert.Equal(14, status.DaysRemaining);
+        Assert.Equal(original.AddDays(45), status.ExpiresUtc);
     }
 
     [Fact]
@@ -46,7 +59,7 @@ public class LicenseServiceTests
         var (data, svc, clock, _) = Create();
         using var _d = data;
         svc.GetStatus();
-        clock.Advance(TimeSpan.FromDays(31));
+        clock.Advance(TimeSpan.FromDays(46));
         using (var conn = data.Db.Open())
         using (var cmd = conn.CreateCommand())
         {

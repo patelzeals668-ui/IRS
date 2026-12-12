@@ -35,6 +35,7 @@ public static class AuthEndpoints
                 settings.Set(SettingsKeys.SiteName, req.SiteName.Trim());
             audit.Write(user.UserName, "Setup.Completed", $"Initial administrator '{user.UserName}' created.", ctx.ClientIp());
             await SignIn(ctx, user);
+            ctx.RequestServices.GetRequiredService<PlantReport.Server.Licensing.LicenseService>().GetStatus();
             return Results.Ok(ToDto(user));
         });
 
@@ -52,6 +53,7 @@ public static class AuthEndpoints
                 });
             }
             await SignIn(ctx, user);
+            ctx.RequestServices.GetRequiredService<PlantReport.Server.Licensing.LicenseService>().GetStatus();
             audit.Write(user.UserName, "Login.Succeeded", "User logged in.", ctx.ClientIp());
             return Results.Ok(ToDto(user));
         });

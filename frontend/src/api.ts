@@ -80,6 +80,7 @@ export interface User {
 }
 
 export interface LicenseStatus {
+  trialStartedUtc?: string | null
   mode: 'Trial' | 'Licensed' | 'Expired'
   readOnly: boolean
   daysRemaining: number | null

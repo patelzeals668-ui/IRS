@@ -63,6 +63,7 @@ public partial class Program
         services.AddSingleton<ExplorerConnectionStore>();
         services.AddSingleton<CredentialEnvelope>();
         services.AddSingleton<SchemaExplorer>();
+        services.AddSingleton<LiveMonitor>();
         services.AddSingleton(TimeProvider.System);
         services.AddProblemDetails();
 
@@ -105,7 +106,6 @@ public partial class Program
     {
         app.Services.GetRequiredService<AppDb>().Initialize();
         app.Services.GetRequiredService<SourceSettingsStore>().Migrate();
-        app.Services.GetRequiredService<LicenseService>().GetStatus(); // starts the trial clock on first run
 
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {

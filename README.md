@@ -19,7 +19,7 @@ Windows users launch **PlantReport** from the Start menu. The native window embe
 - **Users and roles**: Admin / Viewer, hashed passwords, lockout after 5 failed sign-ins.
 - **Tamper-evident audit trail** of everything done in PlantReport (sign-ins, exports with SHA-256 of the file, setting changes),
   hash-chained, append-only, with a one-click integrity check.
-- **Licensing**: 30-day trial, then an ECDSA-signed license key bound to the machine. On expiry the app becomes
+- **Licensing**: 45-day trial, then an ECDSA-signed license key bound to the machine. On expiry the app becomes
   read-only (preview still works) instead of locking users out.
 - **Secure by default**: runs as a Windows service under a virtual service account (`NT SERVICE\PlantReport`),
   read-only SQL connection intent, warnings when the SQL login has write rights, encrypted stored credentials,

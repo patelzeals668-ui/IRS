@@ -147,6 +147,10 @@ public static class ExplorerEndpoints
             SchemaExplorer explorer, ClaimsPrincipal me, CancellationToken ct) =>
             Results.Ok(await explorer.ListColumnsAsync(store.Get(me.UserName(), id), database, schema, table, ct)));
 
+        group.MapPost("/connections/{id}/live", async (string id, LiveRequest req, ExplorerConnectionStore store, LiveMonitor monitor,
+            ClaimsPrincipal me, CancellationToken ct) =>
+            Results.Ok(await monitor.NextAsync(store.Get(me.UserName(), id), req, ct))).RequireWritable();
+
         group.MapPost("/connections/{id}/preview", async (string id, DataSelection req, ExplorerConnectionStore store, SchemaExplorer explorer,
             ClaimsPrincipal me, CancellationToken ct) =>
             Results.Ok(await explorer.FetchAsync(store.Get(me.UserName(), id), req, SchemaExplorer.PreviewRows, exactCount: false, ct)));

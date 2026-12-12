@@ -27,11 +27,12 @@ export default function LicensePage() {
   const color = license.mode === 'Licensed' ? 'green' : license.readOnly ? 'red' : 'yellow'
   const rows: [string, string][] = [
     ['Status', license.message],
+    ['Trial started', license.trialStartedUtc ? new Date(license.trialStartedUtc).toLocaleString() : '—'],
     ['Edition', license.edition ?? '-'],
     ['Licensed to', license.customer ?? '-'],
     ['License ID', license.licenseId ?? '-'],
     ['Maximum users', String(license.maxUsers)],
-    ['Expires', license.expiresUtc ? new Date(license.expiresUtc).toLocaleDateString() : 'Never'],
+    ['Expires', license.expiresUtc ? new Date(license.expiresUtc).toLocaleString() : license.readOnly ? 'Unavailable' : 'Never'],
   ]
 
   return (
