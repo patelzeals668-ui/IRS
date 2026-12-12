@@ -4,7 +4,7 @@ import { api } from '../api'
 import AuthCard from './AuthCard'
 
 export default function SetupPage({ isLocal, onDone }: { isLocal: boolean; onDone: () => Promise<void> }) {
-  const [form, setForm] = useState({ siteName: '', userName: 'admin', displayName: '', password: '', confirm: '' })
+  const [form, setForm] = useState({ siteName: '', userName: '', displayName: '', password: '', confirm: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof form) => (e: { currentTarget: { value: string } }) =>
@@ -12,6 +12,7 @@ export default function SetupPage({ isLocal, onDone }: { isLocal: boolean; onDon
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!form.userName.trim()) return setError('Enter your sign-in username.')
     if (form.password !== form.confirm) return setError('Passwords do not match.')
     setBusy(true)
     setError(null)
@@ -33,13 +34,13 @@ export default function SetupPage({ isLocal, onDone }: { isLocal: boolean; onDon
         <form onSubmit={submit}>
           <Stack>
             {error && <Alert color="red">{error}</Alert>}
-            <TextInput label="Site / plant name" placeholder="e.g. Plant 1 - Packaging" value={form.siteName} onChange={set('siteName')} />
-            <TextInput label="Administrator user name" value={form.userName} onChange={set('userName')} required />
-            <TextInput label="Display name" value={form.displayName} onChange={set('displayName')} />
+            <TextInput label="Site / plant name" description="Shown beside PlantReport. This is not a login." placeholder="e.g. Plant 1 - Packaging" value={form.siteName} onChange={set('siteName')} />
+            <TextInput label="Sign-in username" autoComplete="username" description="Use this name each time you sign in." value={form.userName} onChange={set('userName')} required />
+            <TextInput label="Display name (optional)" value={form.displayName} onChange={set('displayName')} />
             <PasswordInput label="Password" description="At least 8 characters" value={form.password} onChange={set('password')} required />
             <PasswordInput label="Confirm password" value={form.confirm} onChange={set('confirm')} required />
             <Button type="submit" loading={busy}>
-              Create administrator
+              Create account{form.userName.trim() && " for " + form.userName.trim()}
             </Button>
           </Stack>
         </form>

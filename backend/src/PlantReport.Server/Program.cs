@@ -1,3 +1,4 @@
+using PlantReport.Server.History;
 using System.Reflection;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -64,6 +65,10 @@ public partial class Program
         services.AddSingleton<CredentialEnvelope>();
         services.AddSingleton<SchemaExplorer>();
         services.AddSingleton<LiveMonitor>();
+        services.AddSingleton<Archive>();
+        services.AddSingleton<HistoryReader>();
+        services.AddSingleton<Collector>();
+        services.AddHostedService(sp => sp.GetRequiredService<Collector>());
         services.AddSingleton(TimeProvider.System);
         services.AddProblemDetails();
 
@@ -166,6 +171,7 @@ public partial class Program
         app.MapAdminEndpoints();
         app.MapReportEndpoints();
         app.MapExplorerEndpoints();
+        app.MapHistory();
         app.MapFallback("/api/{**path}", () => Results.NotFound());
         app.MapFallbackToFile("index.html");
     }

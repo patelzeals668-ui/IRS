@@ -96,7 +96,7 @@ This is linked into the ASP.NET Core authentication configuration in [backend/sr
 
 ### 3.5 License and trial model
 
-The system includes an ECDSA-verified license model and a 30-day trial flow. The licensing logic is in [backend/src/PlantReport.Server/Licensing/LicenseService.cs](backend/src/PlantReport.Server/Licensing/LicenseService.cs).
+The system includes an ECDSA-verified license model and a 45-day trial flow. The licensing logic is in [backend/src/PlantReport.Server/Licensing/LicenseService.cs](backend/src/PlantReport.Server/Licensing/LicenseService.cs).
 
 The key behavior is:
 

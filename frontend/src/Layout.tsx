@@ -2,6 +2,7 @@ import { Alert, AppShell, Badge, Burger, Group, Menu, NavLink, Text, UnstyledBut
 import { useDisclosure } from '@mantine/hooks'
 import {
   IconChevronDown,
+  IconChartLine,
   IconDatabaseSearch,
   IconFileAnalytics,
   IconKey,
@@ -15,6 +16,7 @@ import ChangePasswordModal from './pages/ChangePasswordModal'
 import { useSession } from './session'
 
 const links = [
+  { to: '/dashboard', label: 'Dashboard', icon: IconChartLine, admin: false },
   { to: '/reports', label: 'Reports', icon: IconFileAnalytics, admin: false },
   { to: '/explorer', label: 'Data Explorer', icon: IconDatabaseSearch, admin: false },
   { to: '/users', label: 'Users', icon: IconUsers, admin: true },
@@ -40,7 +42,7 @@ export default function Layout() {
               PlantReport
             </Text>
             <Text c="dimmed" size="sm">
-              {siteName}
+              {siteName && 'Site · ' + siteName}
             </Text>
           </Group>
           <Group gap="sm">
@@ -53,7 +55,7 @@ export default function Layout() {
               <Menu.Target>
                 <UnstyledButton data-testid="user-menu">
                   <Group gap={4}>
-                    <Text size="sm">{user.displayName}</Text>
+                    <Text size="sm">{user.userName}</Text>
                     <Badge size="xs" variant="outline">
                       {user.role}
                     </Badge>

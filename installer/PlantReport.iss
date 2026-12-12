@@ -100,10 +100,10 @@ var
   Reason: String;
 begin
   GetWindowsVersionEx(Version);
-  Result := (Version.Major > 10) or ((Version.Major = 10) and (Version.Build >= 19045));
+  Result := (Version.Major > 10) or ((Version.Major = 10) and (Version.Build >= 17763));
   if not Result then
   begin
-    Reason := Format('PlantReport requires Windows build 19045 or later. This PC reports build %d. Run winver and share the edition and build with your site administrator before changing this PC.', [Version.Build]);
+    Reason := Format('PlantReport requires Windows build 17763 or later. This PC reports build %d. Run winver and share the edition and build with your site administrator before changing this PC.', [Version.Build]);
     Log(Reason);
     SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
   end;
@@ -336,7 +336,7 @@ begin
   end;
   RequireSuccess('sc.exe', 'description {#ServiceName} "Reporting for Beijer Data Collector databases (read-only)."',
     'Setting the PlantReport service description');
-  RequireSuccess('sc.exe', 'failure {#ServiceName} reset= 86400 actions= restart/60000/restart/60000/none/0',
+  RequireSuccess('sc.exe', 'failure {#ServiceName} reset= 86400 actions= restart/10000/restart/30000/restart/60000',
     'Configuring PlantReport service recovery');
   RequireSuccess('icacls.exe', '"' + ExpandConstant('{commonappdata}\PlantReport') +
     '" /grant:r "{#ServiceAccount}:(OI)(CI)M"', 'Setting PlantReport data permissions');

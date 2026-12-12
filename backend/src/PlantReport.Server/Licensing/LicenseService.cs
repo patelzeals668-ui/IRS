@@ -104,7 +104,7 @@ public sealed class LicenseService(SettingsStore settings, AppPaths paths, IConf
         if (File.Exists(marker) && Parse(File.ReadAllText(marker).Trim()) is { } fromFile) candidates.Add(fromFile);
         var first = candidates.Count > 0 ? candidates.Min() : now;
         var text = first.ToString("O", CultureInfo.InvariantCulture);
-        settings.Set(FirstRunKey, text);
+        if (settings.Get(FirstRunKey) != text) settings.Set(FirstRunKey, text);
         if (!File.Exists(marker))
             File.WriteAllText(marker, text);
         return first;
@@ -115,7 +115,7 @@ public sealed class LicenseService(SettingsStore settings, AppPaths paths, IConf
         var lastSeen = Parse(settings.Get(LastSeenKey));
         if (lastSeen is { } ls && now < ls - ClockTolerance)
             return true;
-        if (lastSeen is null || now > lastSeen)
+        if (lastSeen is null || now > lastSeen.Value.AddMinutes(1))
             settings.Set(LastSeenKey, now.ToString("O", CultureInfo.InvariantCulture));
         return false;
     }

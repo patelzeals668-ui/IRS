@@ -22,6 +22,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
+    signal: AbortSignal.timeout(url.endsWith('/live') ? 90000 : 60000),
     credentials: 'same-origin',
     headers: {
       'X-PlantReport-Request': '1',
@@ -29,6 +30,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+  if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('session-expired'))
   if (!res.ok) throw await errorFrom(res)
   if (res.status === 204) return undefined as T
   const text = await res.text()
