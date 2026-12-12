@@ -13,3 +13,7 @@
 .zero-archive-grid .mantine-TextInput-input { min-height:36px }
 .zero-archive-grid .archive-table { margin-top:8px }
 .zero-archive-grid .archive-table td { max-width:420px; overflow-wrap:anywhere; white-space:normal }
+
+.sensor-grid { grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:10px }
+.sensor-grid article { padding:12px }
+.sensor-grid .reading { font-size:21px }

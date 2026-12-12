@@ -2,12 +2,12 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PlantReport — Local SQL setup" Width="640" Height="610" MinWidth="550" MinHeight="460"
-        WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource PlantSurface}" FontFamily="Segoe UI" FontSize="13" Foreground="{DynamicResource PlantText}" UseLayoutRounding="True"
         Loaded="LoadDatabases">
     <DockPanel Margin="24" LastChildFill="True">
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="Connect your local SQL Server" FontSize="24" FontWeight="SemiBold" Foreground="#0F172A"/>
-            <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Foreground="#475569"
+            <TextBlock Text="Connect your local SQL Server" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource PlantText}"/>
+            <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Foreground="{DynamicResource PlantMuted}"
                        Text="Use your Windows account to approve access for the installed PlantReport service. No SSMS, SQL passwords or administrator credentials are stored. A SQL Server administrator must approve access."/>
             <TextBlock Text="1. Select a database" FontWeight="SemiBold" />
             <DockPanel Margin="0,6,0,12">
@@ -15,16 +15,16 @@
                 <ComboBox x:Name="Databases" AutomationProperties.Name="Database" MinHeight="32" SelectionChanged="LoadTables"/>
             </DockPanel>
             <TextBlock Text="2. Select tables PlantReport may read" FontWeight="SemiBold"/>
-            <TextBlock Margin="0,4,0,8" Foreground="#475569" TextWrapping="Wrap" Text="Recognized audit, alarm and batch tables are selected initially. Review the selection. Other tables require explicit selection."/>
+            <TextBlock Margin="0,4,0,8" Foreground="{DynamicResource PlantMuted}" TextWrapping="Wrap" Text="Recognized audit, alarm and batch tables are selected initially. Review the selection. Other tables require explicit selection."/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#334155" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,10"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="ApplyButton" IsEnabled="False" Padding="16,8" Click="ApplyAccess">Authorize selected tables</Button>
+                <Button x:Name="ApplyButton" Style="{StaticResource PlantPrimaryButton}" IsEnabled="False" Padding="16,8" Click="ApplyAccess">Authorize selected tables</Button>
                 <Button x:Name="CloseButton" Margin="10,0,0,0" Padding="16,8" Click="CloseWindow">Close</Button>
             </StackPanel>
         </StackPanel>
-        <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8">
+        <Border Background="White" BorderBrush="{DynamicResource PlantBorder}" BorderThickness="1" CornerRadius="6" Padding="8">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="TableList"/>
             </ScrollViewer>

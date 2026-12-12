@@ -1,7 +1,8 @@
-import { Alert, Button, Card, Group, MultiSelect, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Card, Group, MultiSelect, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, download, type ExplorerConnection, type ExplorerDatabase, type ExplorerTable, type ExplorerColumn } from '../api'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { api, download } from '../api'
 import { useSession } from '../session'
 import './dashboard.css'
 import { StatusBadge } from '../zeroui/components/StatusBadge/StatusBadge'
@@ -14,48 +15,9 @@ type Summary = { plans:Plan[]; activeIds:string[]; statuses:Record<string,Status
 type Row = { id:number; observed:string; values:unknown[] }
 type History = { lastPoll:string|null; lastChange:string|null; rows:Row[]; live?:{readUtc:string;values:unknown[]|null}|null }
 const root = '/api/history'
-const catalog = '/api/explorer/connections'
 const show = (v:unknown) => v == null ? '—' : String(v).replace(/^(\d{4}-\d\d-\d\d)T/, '$1 ')
 const local = (s?:string|null) => s ? new Date(s).toLocaleString() : 'Pending'
-const label = (p:Plan) => [p.host,p.source.database,p.source.schema + '.' + p.source.table,p.source.timestamp].join(' / ')
-
-function Setup({ done }:{done:(id:string)=>void}) {
-  const [id,setId] = useState('')
-  const [db,setDb] = useState('')
-  const [target,setTarget] = useState('')
-  const [stamp,setStamp] = useState('')
-  const connections = useQuery({queryKey:['archive-sources'],queryFn:()=>api.get<ExplorerConnection[]>(catalog),staleTime:0})
-  const path = catalog + '/' + encodeURIComponent(id)
-  const databases = useQuery({queryKey:[path,'db'],queryFn:()=>api.get<ExplorerDatabase[]>(path+'/databases'),enabled:!!id})
-  const params = '?database=' + encodeURIComponent(db)
-  const tables = useQuery({queryKey:[path,db,'tables'],queryFn:()=>api.get<ExplorerTable[]>(path+'/tables'+params),enabled:!!db})
-  const choices = tables.data?.map(t=>({label:t.schema+'.'+t.name,value:JSON.stringify([t.schema,t.name])})) ?? []
-  const table = tables.data?.find(t=>JSON.stringify([t.schema,t.name])===target) ?? (choices.length===1 ? tables.data?.[0] : undefined)
-  const columns = useQuery({queryKey:[path,db,table?.schema,table?.name],enabled:!!table,
-    queryFn:()=>api.get<ExplorerColumn[]>(path+'/columns'+params+'&schema='+encodeURIComponent(table!.schema)+'&table='+encodeURIComponent(table!.name))})
-  const stamps = columns.data?.filter(c=>['datetime','datetime2','smalldatetime','datetimeoffset'].includes(c.dataType)).map(c=>c.name) ?? []
-  const timestamp = stamps.includes(stamp) ? stamp : stamps.length===1 ? stamps[0] : ''
-  const start = useMutation({mutationFn:()=>api.post<Plan>(root+'/start',{connection:id,database:db,schema:table!.schema,table:table!.name,timestamp}),
-    onSuccess:p=>done(p.id)})
-  const error = connections.error || databases.error || tables.error || columns.error || start.error
-  return <Card withBorder><Stack gap="sm">
-    <Text fw={600}>Service collection · every second</Text>
-    <SimpleGrid cols={{base:1,sm:2,lg:4}}>
-      <Select label="SQL connection" placeholder="Saved source" searchable value={id||null} data={connections.data?.map(c=>({value:c.id,label:c.name}))}
-        onChange={v=>{setId(v||'');setDb('');setTarget('');setStamp('')}}/>
-      <Select label="Database" searchable value={db||null} data={databases.data?.filter(d=>!d.isSystem).map(d=>({value:d.name,label:d.name,disabled:!d.accessible}))}
-        onChange={v=>{setDb(v||'');setTarget('');setStamp('')}}/>
-      <Select label="Table or view" searchable data={choices} value={table?JSON.stringify([table.schema,table.name]):null}
-        onChange={v=>{setTarget(v||'');setStamp('')}}/>
-      <Select label="Source time" data={stamps} value={timestamp||null} onChange={v=>setStamp(v||'')}/>
-    </SimpleGrid>
-    {connections.data?.length===0 && <Text>Add a saved SQL connection in Data Explorer first.</Text>}
-    {columns.data && <Text size="sm">All {columns.data.length} columns · {columns.data.map(c=>c.name).join(', ')}</Text>}
-    <Text size="sm" c="dimmed">Add one approved table at a time. Other sources continue recording. Closing the window leaves collection running.</Text>
-    {error && <Alert color="red">{error.message}</Alert>}
-    <Group><Button disabled={!timestamp || !table} loading={start.isPending} onClick={()=>start.mutate()}>Start collection</Button></Group>
-  </Stack></Card>
-}
+const label = (p:Plan) => [p.source.database,p.source.schema + '.' + p.source.table,p.host].join(' / ')
 
 function Trend({rows,column,time}:{rows:Row[];column:number;time:number}) {
   const points = rows.map(r=>({x:Date.parse(String(r.values[time])),y:r.values[column]==null?NaN:Number(r.values[column])}))
@@ -113,6 +75,7 @@ function ArchiveExport({plan}:{plan:Plan}) {
 
 function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|null|undefined}) {
   const [pages,setPages] = useState<number[]>([])
+  const [view,setView] = useState('live')
   const before = pages.at(-1)
   const history = useQuery({queryKey:['history',plan.id,before],staleTime:0,
     queryFn:()=>api.get<History>(root+'/'+plan.id+(before?'?before='+before:'')),refetchInterval:active&&!before?1000:false,gcTime:0})
@@ -144,15 +107,16 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     </Card>
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
     {!plan.cursor && <Alert color="yellow">Window mode · latest 100 source rows per read. Without an increasing identity key, identical replacements or bursts can be missed.</Alert>}
-    <Group justify="space-between">
-      <Text fw={600}>{eventTable?'Event history': 'Process readings'} · {rows.length} loaded records</Text>
+    <SegmentedControl value={view} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'},{value:'export',label:'Export'}]}/>
+    {view==='history' && <Group justify="space-between">
+      <Text fw={600}>Historical records · {rows.length} loaded</Text>
       <Group gap="xs">
         <Button variant="default" disabled={rows.length<120} onClick={()=>setPages([...pages,rows[rows.length-1].id])}>Older</Button>
         <Button variant="default" disabled={!before} onClick={()=>setPages(pages.slice(0,-1))}>Newer</Button>
         <Button variant="light" disabled={!before} onClick={()=>setPages([])}>Latest</Button>
       </Group>
-    </Group>
-    {eventTable ? <Alert color="blue">Event table · use the recorded event list below. Event data is not a continuous process signal.</Alert> :
+    </Group>}
+    {view==='live' && (eventTable ? <Alert color="blue">Event table · use the recorded event list below. Event data is not a continuous process signal.</Alert> :
       parameters.length===0 ? <Alert color="blue">No numeric or Boolean process parameters detected. All original fields remain available in the record list.</Alert> :
     <div className="sensor-grid">
       {parameters.map(({f,i})=><article key={f.name}>
@@ -160,17 +124,18 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
         <div className="reading">{show(currentValues?.[i])}</div>
         {f.kind==='number' && f.name!==plan.cursor && <Trend rows={rows} time={time} column={i}/>}
       </article>)}
-    </div>}
-    <Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
-    <ArchiveExport plan={plan}/>
-    <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />
+    </div>)}
+    {view==='live'&&!eventTable&&<Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>}
+    {view==='export' && <ArchiveExport plan={plan}/>}
+    {(view==='history'||(view==='live'&&eventTable)) && <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />}
   </>
 }
 
 export default function Dashboard() {
   const {user,license} = useSession()
-  const [chosen,choose] = useState('')
-  const [edit,setEdit] = useState(false)
+  const navigate=useNavigate()
+  const [params,setParams]=useSearchParams()
+  const chosen=params.get('source')??''
   const summary = useQuery({queryKey:['archive'],queryFn:()=>api.get<Summary>(root+'/'),refetchInterval:1000,staleTime:0})
   const stop = useMutation({mutationFn:(id:string)=>api.post(root+'/'+id+'/pause'),onSuccess:()=>summary.refetch()})
   const data = summary.data
@@ -181,16 +146,17 @@ export default function Dashboard() {
       <div><Title order={2}>Process dashboard</Title><Text c="dimmed" size="sm">Live SQL readings · persistent history · independent sources</Text></div>
       {admin && data && <Group>
         {plan && data.activeIds.includes(plan.id) && <Button color="orange" variant="light" loading={stop.isPending} onClick={()=>stop.mutate(plan.id)}>Pause selected source</Button>}
-        {!license?.readOnly && plan && <Button onClick={()=>setEdit(!edit)}>{edit?'Close settings':'Add or resume source'}</Button>}
+        {!license?.readOnly && <Button variant="default" onClick={()=>navigate('/explorer')}>Configure sources</Button>}
       </Group>}
     </Group>
     {(summary.error || stop.error) && <Alert color="red">Service status unavailable. Treat readings as stale. {summary.error?.message || stop.error?.message}</Alert>}
     {data && <Text size="sm" c="dimmed">{data.activeIds.length} accessible recording sources · system capacity {data.capacity}</Text>}
-    {data && admin && !license?.readOnly && (edit || !plan) && <Setup done={id=>{choose(id);setEdit(false);void summary.refetch()}}/>}
-    {data && !plan && !admin && <Text>No accessible archives. Ask the site administrator to configure a shared source.</Text>}
+    {data && !plan && admin && !license?.readOnly && <Card withBorder><Text c="dimmed">No configured machine data. Choose the source in Data Explorer and start collection there.</Text><Button mt="sm" onClick={()=>navigate('/explorer')}>Open Data Explorer</Button></Card>}
+    {data && !plan && (!admin||license?.readOnly) && <Text>No accessible archives. Ask the site administrator to configure a shared source.</Text>}
     {data && plan && <>
-      <Select label="Machine data source" searchable allowDeselect={false} value={plan.id} onChange={v=>choose(v||'')}
+      <Select label="Machine data source" searchable allowDeselect={false} value={plan.id} onChange={v=>{if(v)setParams({source:v})}}
         data={data.plans.map(p=>({value:p.id,label:(data.activeIds.includes(p.id)?'Recording · ':'Archived · ')+label(p)}))}/>
+      <Button variant="subtle" size="xs" onClick={()=>navigate('/explorer?'+new URLSearchParams({connection:plan.source.connection,database:plan.source.database,schema:plan.source.schema,table:plan.source.table}).toString())}>Open selected source in Data Explorer</Button>
       <Readings key={plan.id} plan={plan} active={data.activeIds.includes(plan.id)} status={data.statuses[plan.id]}/>
     </>}
   </Stack>

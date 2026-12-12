@@ -33,7 +33,7 @@ export default function Layout() {
   const location = useLocation()
 
   return (
-    <AppShell header={{ height: 56 }} navbar={{ width: 220, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
+    <AppShell className="plant-shell" header={{ height: 52 }} navbar={{ width: 200, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Group gap="sm">
@@ -76,6 +76,7 @@ export default function Layout() {
         </Group>
       </AppShell.Header>
       <AppShell.Navbar p="xs">
+        <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" py="xs">Operations</Text>
         {links
           .filter((l) => !l.admin || user.role === 'Admin')
           .map((l) => (
@@ -84,6 +85,7 @@ export default function Layout() {
               label={l.label}
               leftSection={<l.icon size={18} />}
               active={location.pathname.startsWith(l.to)}
+              className="plant-nav"
               onClick={() => {
                 navigate(l.to)
                 close()

@@ -14,8 +14,7 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
     public async Task<Profile> Describe(ExplorerConnection source, SourceSelection s, string owner, CancellationToken ct)
     {
         var columns = await explorer.ListColumnsAsync(source, s.Database, s.Schema, s.Table, ct);
-        if (!columns.Any(c => c.Name == s.Timestamp && c.DataType is "datetime" or "datetime2" or "datetimeoffset" or "smalldatetime"))
-            throw new ExplorerException(400, "Choose a valid recording timestamp.");
+        s = s with { Timestamp = ResolveTimestamp(columns, s.Timestamp) };
         if (columns.Count > 256 || columns.Any(c => c.Kind == "binary" ||
             (c.Kind == "text" && c.DataType is not ("varchar" or "nvarchar" or "char" or "nchar" or "uniqueidentifier"))))
             throw new ExplorerException(400, "Use an approved reporting view with at most 256 scalar columns and no binary fields.");
@@ -29,6 +28,15 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
         var cursor = keys.Count == 1 && keys[0].Name == identity && keys[0].DataType is "int" or "bigint" or "smallint" or "tinyint" ? identity : null;
         var plan = new Profile("",owner,source.DataSource,s,fields,cursor);
         return plan with { Id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(plan)))) };
+    }
+
+    public static string ResolveTimestamp(IEnumerable<ColumnEntry> columns, string? requested)
+    {
+        var candidates = columns.Where(c=>c.DataType is "datetime" or "datetime2" or "datetimeoffset" or "smalldatetime").Select(c=>c.Name).ToArray();
+        if (!string.IsNullOrWhiteSpace(requested) && candidates.Contains(requested,StringComparer.Ordinal)) return requested;
+        if (string.IsNullOrWhiteSpace(requested) && candidates.Length==1) return candidates[0];
+        throw new ExplorerException(400,candidates.Length==0 ? "No supported recording time column was found." :
+            "Confirm the recording time column in Data Explorer. Multiple or invalid time columns cannot be selected safely.");
     }
 
     public static string Query(Profile p, bool resume)
