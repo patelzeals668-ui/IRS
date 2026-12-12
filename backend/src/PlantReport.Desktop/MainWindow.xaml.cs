@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         backend = new BackendAvailabilityService(developmentPort);
+        NativeEndpoint.Text = developmentPort.HasValue ? $"Development backend · {backend.Origin.Authority}" : $"Installed Windows service · {backend.Origin.Authority}";
         profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "PlantReport", developmentPort switch { null => "Desktop", 5080 => "Development", _ => $"Development-{developmentPort}" });
         SourceInitialized += (_, _) => WindowPlacement.Restore(this, profileRoot);
@@ -33,6 +34,7 @@ public partial class MainWindow : Window
 
     private async Task StartAsync()
     {
+        SetNativeStatus(ZeroUI.StatusLevel.Standby, "Connecting");
         Recovery.Visibility = Visibility.Collapsed;
         browserFailed = false;
         Progress.Visibility = Visibility.Visible;
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
             StartupStatus.Text = "PlantReport is ready.";
             StartupPanel.Visibility = Visibility.Collapsed;
             browser!.Visibility = Visibility.Visible;
+            SetNativeStatus(ZeroUI.StatusLevel.Running, "Backend ready");
             browser.Focus();
 
             while (true)
@@ -217,8 +220,16 @@ public partial class MainWindow : Window
         DownloadBanner.Visibility = Visibility.Visible;
     }
 
+    private void SetNativeStatus(ZeroUI.StatusLevel level, string label)
+    {
+        NativeServiceBadge.Status = level;
+        NativeServiceBadge.StatusText = label;
+        System.Windows.Automation.AutomationProperties.SetName(NativeServiceBadge, $"PlantReport backend: {label}");
+    }
+
     private void ShowRecovery(string message)
     {
+        SetNativeStatus(ZeroUI.StatusLevel.Fault, "Unavailable");
         if (browser is { } view)
         {
             ContentArea.Children.Remove(view);

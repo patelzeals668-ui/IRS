@@ -1,9 +1,11 @@
-import { Alert, Badge, Button, Card, Group, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Alert, Button, Card, Group, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type ExplorerConnection, type ExplorerDatabase, type ExplorerTable, type ExplorerColumn } from '../api'
 import { useSession } from '../session'
 import './dashboard.css'
+import { StatusBadge } from '../zeroui/components/StatusBadge/StatusBadge'
+import { ArchiveGrid } from '../zeroui/ArchiveGrid'
 
 type Source = { connection:string; database:string; schema:string; table:string; timestamp:string }
 type Plan = { id:string; source:Source; fields:{name:string; kind:string; type:string}[]; cursor:string|null; host:string }
@@ -95,7 +97,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Summary[
     <Card withBorder>
       <Group justify="space-between">
         <Text fw={600}>{plan.source.schema}.{plan.source.table}</Text>
-        <Badge color={state==='Receiving'?'teal':before||!active?'gray':'orange'}>{state}</Badge>
+        <StatusBadge label={state} variant={state==='Receiving'?'running':state==='Read failed'||state==='Service unavailable'?'critical':before||!active?'offline':'warning'} styleType="pill" />
       </Group>
       <SimpleGrid cols={{base:1,sm:3}} mt="sm">
         <div><Text size="xs" c="dimmed">Source timestamp</Text>{show(current?.values[time])}</div>
@@ -122,8 +124,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Summary[
       </article>)}
     </div>
     <Text size="xs" c="dimmed">Charts use source times. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
-    <div className="archive-table"><table><thead><tr><th>Archived locally</th>{plan.fields.map(f=><th key={f.name}>{f.name}</th>)}</tr></thead>
-      <tbody>{rows.map(r=><tr key={r.id}><td>{local(r.observed)}</td>{r.values.map((v,i)=><td key={i}>{show(v)}</td>)}</tr>)}</tbody></table></div>
+    <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />
   </>
 }
 

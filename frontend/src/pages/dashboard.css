@@ -1,12 +1,15 @@
 .sensor-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr)); gap:14px }
-.sensor-grid article { border:1px solid #dde5ef; background:white; border-radius:12px; padding:16px; color:#1465b5; min-width:0; overflow-wrap:anywhere }
-.sensor-grid article:nth-child(3n+2) { color:#008679 }
-.sensor-grid article:nth-child(3n) { color:#7251b4 }
-.sensor-grid .scale { display:flex; justify-content:space-between; gap:8px; color:#536981; font-size:12px }
-.sensor-grid strong { font-size:14px; color:#142e48 }
+.sensor-grid article { border:1px solid var(--zero-border); background:var(--zero-card); border-radius:var(--zero-radius); padding:16px; color:var(--zero-text-primary); min-width:0; overflow-wrap:anywhere }
+.sensor-grid .scale { display:flex; justify-content:space-between; gap:8px; color:var(--zero-text-secondary); font-size:12px }
+.sensor-grid strong { font-size:14px; color:var(--zero-text-primary) }
 .sensor-grid .reading { margin:10px 0; font-size:22px; font-weight:650; font-variant-numeric:tabular-nums }
 .sensor-grid svg { display:block; width:100%; max-height:120px }
-.archive-table { overflow:auto; max-height:420px; border:1px solid #dde5ef; border-radius:10px }
+.archive-table { overflow:auto; max-height:420px; border:1px solid var(--zero-border); border-radius:10px }
 .archive-table table { border-collapse:collapse; min-width:100%; white-space:nowrap; font-variant-numeric:tabular-nums; font-size:13px }
 .archive-table :is(td,th) { padding:8px 14px; text-align:left; border-bottom:1px solid #e5ebf2 }
-.archive-table th { position:sticky; top:0; background:#f2f6fb; color:#24435f }
+.archive-table th { position:sticky; top:0; background:var(--zero-bg); color:var(--zero-text-primary) }
+
+.sensor-grid article svg { color:var(--zero-primary) }
+.zero-archive-grid .mantine-TextInput-input { min-height:36px }
+.zero-archive-grid .archive-table { margin-top:8px }
+.zero-archive-grid .archive-table td { max-width:420px; overflow-wrap:anywhere; white-space:normal }
