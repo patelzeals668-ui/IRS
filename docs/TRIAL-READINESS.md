@@ -4,7 +4,7 @@ Engineering preview. Do not deploy this branch to a factory yet.
 
 ## Site checklist
 
-1. Record Windows edition, build (winver), OS architecture and the exact setup error. The existing setup floor is build 19045 on x64. The new message explains that floor. The desktop targets Windows APIs from build 19041. Neither value demonstrates tested compatibility. Verify on disposable Windows machines before approving a site.
+1. Record Windows edition, build (winver), OS architecture and the exact setup error. The original setup floor was build 19045. The x64 trial candidate targets build 17763 for testing. See CONTINUOUS-HISTORY.md for background collection. Neither value demonstrates tested compatibility. Verify on disposable Windows machines before approving a site.
 2. Protect the repository and rotate any test credentials used elsewhere. Local databases and data protection files were tracked in the original upload. Removing current copies cannot revoke previously disclosed files. Preserve local data outside the checkout before merging. Do not reuse these development keys at customer sites.
 3. Run setup with an approved administrator on an isolated test machine. Confirm WebView2, service startup, health, desktop opening and initial administrator setup while offline. Check 45 days on the License page. An upgrade should retain the earliest recorded start. Verify backups and rollback before upgrading any existing installation.
 4. In Data Explorer test the saved connection and inspect the SQL login. A Windows service can connect under a different principal from SSMS. Confirm the actual identity on the target instance. A visible database can have HAS_DBACCESS = 0 for several reasons. The application cannot infer a missing login from this value.
@@ -23,5 +23,5 @@ Each snapshot replaces the previous window. SQL orders up to 100 rows by timesta
 
 - Verify Windows 10 and 11 installations, upgrades, rollback and offline WebView2 on a Windows runner. No installer or supported build matrix has been certified here.
 - Exercise the DBA preview, duplicate timestamps, SQL disconnects, overlapping viewers, latency and prolonged operation on isolated SQL Server. Check permissions separately on each object. Never test writes on production.
-- This is a bounded display, not a historian. Incremental capture, indexed cursor validation, trend charts, engineering units, user-defined precision, expected logging cadence and frozen live exports remain outstanding. Historical filters and exports remain separate.
+- This is a bounded display, not a historian. For the separate Dashboard see CONTINUOUS-HISTORY.md. Site-specific cursor validation, engineering units, user-defined precision, expected logging cadence and frozen live exports remain outstanding. Historical filters and exports remain separate.
 - SQL login provisioning and elevated execution are outside the application. Current guidance assumes an existing login. Validate license persistence across reinstalls and verify expiry notifications before release.

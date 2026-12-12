@@ -1,0 +1,35 @@
+name: Windows trial verification
+on:
+  push:
+    branches: [fix/plantreport-trial-readiness]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: choco install innosetup --no-progress -y
+      - name: Package self-contained trial
+        shell: pwsh
+        run: ./scripts/build-release.ps1 -Version 1.0.0
+      - name: Verify clean install, repair and uninstall on disposable runner
+        shell: pwsh
+        run: ./scripts/test-installer.ps1 -Installer ./artifacts/PlantReport-Setup-1.0.0.exe -DisposableMachine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlantReport-1.0.0-win-x64-trial
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            artifacts/PlantReport-Setup-1.0.0.exe
+            artifacts/PlantReport-Setup-1.0.0.exe.sha256

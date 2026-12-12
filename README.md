@@ -1,5 +1,7 @@
 # PlantReport
 
+See [continuous collection and trial limits](docs/CONTINUOUS-HISTORY.md) for the service-backed Dashboard.
+
 Modern, secure reporting for SQL Server databases written by **Beijer Data Collector (BDC)**:
 audit trails, alarms and data logs/batches, exported to PDF and Excel.
 A

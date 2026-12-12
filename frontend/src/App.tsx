@@ -1,4 +1,6 @@
-import { Center, Loader } from '@mantine/core'
+import { useQueryClient } from '@tanstack/react-query'
+import Dashboard from './pages/Dashboard'
+import { Alert, Button, Center, Loader, Stack } from '@mantine/core'
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ApiError, api, type LicenseStatus, type User } from './api'
@@ -13,9 +15,10 @@ import SetupPage from './pages/SetupPage'
 import UsersPage from './pages/UsersPage'
 import { SessionContext } from './session'
 
-type Boot = { state: 'loading' } | { state: 'setup'; isLocal: boolean } | { state: 'login' } | { state: 'ready'; user: User }
+type Boot = { state: 'offline' } | { state: 'loading' } | { state: 'setup'; isLocal: boolean } | { state: 'login' } | { state: 'ready'; user: User }
 
 export default function App() {
+  const cache = useQueryClient()
   const [boot, setBoot] = useState<Boot>({ state: 'loading' })
   const [license, setLicense] = useState<LicenseStatus | null>(null)
   const [siteName, setSiteName] = useState('')
@@ -40,14 +43,25 @@ export default function App() {
   }, [refreshLicense, refreshSite])
 
   useEffect(() => {
-    load().catch(() => setBoot({ state: 'login' }))
+    void Promise.resolve().then(load).catch(() => setBoot({ state: 'offline' }))
   }, [load])
+
+  useEffect(() => {
+    const expired = () => { cache.clear(); setBoot({state:'login'}) }
+    window.addEventListener('session-expired', expired)
+    return () => window.removeEventListener('session-expired', expired)
+  }, [cache])
 
   const logout = useCallback(async () => {
     await api.post('/api/auth/logout')
+    cache.clear()
     setBoot({ state: 'login' })
-  }, [])
+  }, [cache])
 
+  if (boot.state === 'offline') return <Center h="100%"><Stack>
+    <Alert color="orange" title="PlantReport service unavailable">Check the Windows service and retry. Your saved reports are unchanged.</Alert>
+    <Button onClick={() => { setBoot({state:'loading'}); void load().catch(() => setBoot({state:'offline'})) }}>Retry connection</Button>
+  </Stack></Center>
   if (boot.state === 'loading')
     return (
       <Center h="100%">
@@ -63,6 +77,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/reports" replace />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/explorer" element={<ExplorerPage />} />
           <Route path="/license" element={<LicensePage />} />
