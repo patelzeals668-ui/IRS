@@ -18,8 +18,8 @@ public static class HistoryEndpoints
         group.MapPost("/start", async (SourceSelection req, ClaimsPrincipal me, ExplorerConnectionStore store,
             Archive archive, HistoryReader reader, AuditTrail audit, CancellationToken ct) =>
         {
-            if (new[]{req.Connection,req.Database,req.Schema,req.Table,req.Timestamp}.Any(string.IsNullOrWhiteSpace))
-                throw new ExplorerException(400,"Select the source, table and timestamp.");
+            if (new[]{req.Connection,req.Database,req.Schema,req.Table}.Any(string.IsNullOrWhiteSpace))
+                throw new ExplorerException(400,"Select the source and table in Data Explorer.");
             var source = store.Get(me.UserName(),req.Connection);
             var plan = await reader.Describe(source,req,me.UserName(),ct);
             await reader.Read(source,plan,null,ct);

@@ -1,4 +1,3 @@
-import LiveMonitor from './explorer/LiveMonitor'
 import AccessGuide from './explorer/AccessGuide'
 import {
   ActionIcon,
@@ -14,10 +13,8 @@ import {
   Modal,
   ScrollArea,
   Select,
-  SimpleGrid,
   Skeleton,
   Stack,
-  Stepper,
   Table,
   Text,
   TextInput,
@@ -43,7 +40,8 @@ import {
   IconTrash,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   api,
   download,
@@ -75,14 +73,18 @@ const tableKey = (t: TableRef) => `${t.schema}.${t.name}`
 export default function ExplorerPage() {
   const { user, license } = useSession()
   const qc = useQueryClient()
-  const [connectionId, setConnectionId] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const [connectionId, setConnectionId] = useState<string | null>(()=>params.get('connection'))
   const [serverInfo, setServerInfo] = useState<Record<string, ServerInfo>>({})
-  const [database, setDatabase] = useState<string | null>(null)
-  const [table, setTable] = useState<TableRef | null>(null)
+  const [database, setDatabase] = useState<string | null>(()=>params.get('database'))
+  const [table, setTable] = useState<TableRef | null>(()=>{const schema=params.get('schema'), name=params.get('table');return schema&&name?{schema,name}:null})
   const [selected, setSelected] = useState<string[]>([])
   const [filterColumn, setFilterColumn] = useState<string | null>(null)
   const [filterText, setFilterText] = useState('')
-  const [preview, setPreview] = useState<PreviewResult | null>(null)
+  const [preview, setPreview] = useState<{result:PreviewResult; key:string} | null>(null)
+  const [showColumns,setShowColumns] = useState(()=>!!params.get('table'))
+  const [stamp,setStamp] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [busyExport, setBusyExport] = useState<string | null>(null)
 
@@ -94,6 +96,13 @@ export default function ExplorerPage() {
   })
   const connections = useQuery({ queryKey: keys.connections, queryFn: () => api.get<ExplorerConnection[]>(base) })
   const connection = connections.data?.find((c) => c.id === connectionId) ?? null
+  useEffect(()=>{
+    if (!connectionId && connections.data?.length) {
+      const first=connections.data[0]
+      setConnectionId(first.id)
+      setDatabase(first.database)
+    }
+  },[connectionId,connections.data])
 
   const databases = useQuery({
     queryKey: keys.databases(connectionId ?? ''),
@@ -123,8 +132,11 @@ export default function ExplorerPage() {
     columns: (columns.data ?? []).filter((c) => selected.includes(c.name)).map((c) => c.name),
   })
 
+  const selectionKey=JSON.stringify([connectionId,selectionSafe()])
+  function selectionSafe() { return table && database ? selection() : null }
+  const visiblePreview=preview?.key===selectionKey?preview.result:null
   const runPreview = useMutation({
-    mutationFn: () => api.post<PreviewResult>(`${base}/${connectionId}/preview`, selection()),
+    mutationFn: async () => ({result:await api.post<PreviewResult>(`${base}/${connectionId}/preview`, selection()),key:selectionKey}),
     onSuccess: setPreview,
   })
 
@@ -149,9 +161,10 @@ export default function ExplorerPage() {
 
   function chooseConnection(id: string | null) {
     setConnectionId(id)
-    setDatabase(null)
+    setDatabase(connections.data?.find(c=>c.id===id)?.database ?? null)
     setTable(null)
     setSelected([])
+    setStamp('')
     setFilterColumn(null)
     setFilterText('')
     setPreview(null)
@@ -162,6 +175,7 @@ export default function ExplorerPage() {
     setDatabase(db)
     setTable(null)
     setSelected([])
+    setStamp('')
     setFilterColumn(null)
     setFilterText('')
     setPreview(null)
@@ -170,7 +184,9 @@ export default function ExplorerPage() {
   function chooseTable(t: TableRef) {
     if (table && tableKey(t) === tableKey(table)) return
     setTable(t)
+    setShowColumns(true)
     setSelected([])
+    setStamp('')
     setFilterColumn(null)
     setFilterText('')
     setPreview(null)
@@ -203,11 +219,17 @@ export default function ExplorerPage() {
     }
   }
 
-  const step = !connection ? 0 : !database ? 1 : !table ? 2 : selected.length === 0 ? 3 : !preview ? 4 : 5
   const info = connectionId ? serverInfo[connectionId] : undefined
   const times = (columns.data ?? []).filter(c => ['datetime','datetime2','datetimeoffset','smalldatetime'].includes(c.dataType)).map(c => c.name)
-  const readings = (columns.data ?? []).filter(c => c.kind === 'number' && selected.includes(c.name)).map(c => c.name)
-  const liveSelection = JSON.stringify({ database, schema: table?.schema, table: table?.name, values: readings })
+  const history = useQuery({queryKey:['archive'],queryFn:()=>api.get<{plans:{id:string;source:{connection:string;database:string;schema:string;table:string;timestamp:string}}[];activeIds:string[]}>('/api/history/'),staleTime:0,enabled:!!table})
+  const matching = history.data?.plans.filter(p=>p.source.connection===connectionId&&p.source.database===database&&p.source.schema===table?.schema&&p.source.table===table?.name) ?? []
+  const existing=matching.length===1?matching[0]:undefined
+  const timestamp=times.includes(stamp)?stamp:existing&&times.includes(existing.source.timestamp)?existing.source.timestamp:times.length===1?times[0]:''
+  const active=matching.find(p=>p.source.timestamp===timestamp&&history.data?.activeIds.includes(p.id))
+  const startCollection=useMutation({mutationFn:()=>api.post<{id:string}>('/api/history/start',{connection:connectionId,database,schema:table!.schema,table:table!.name,timestamp}),
+    onSuccess:p=>{void qc.invalidateQueries({queryKey:['archive']});navigate('/dashboard?source='+encodeURIComponent(p.id))},onError:notifyError})
+  const filterReady=(!filterColumn&&!filterText.trim())||!!(filterColumn&&filterText.trim())
+  const busy=runPreview.isPending||!!busyExport||startCollection.isPending
   const restricted = databases.data?.filter(d => !d.isSystem && !d.accessible && d.state === 'ONLINE').map(d => d.name) ?? []
   const noConnections = connections.data?.length === 0
 
@@ -217,40 +239,24 @@ export default function ExplorerPage() {
         <div>
           <Title order={2}>Data Explorer</Title>
           <Text c="dimmed" size="sm">
-            Browse any SQL Server you can reach, pick columns and preview or export the data. Read-only: no SQL to write, nothing is ever changed.
+            Select your machine data once. Preview, filter, export or open live monitoring.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => setFormOpen(true)} data-testid="new-connection">
-          New connection
-        </Button>
+        {!noConnections && <Button leftSection={<IconPlus size={16} />} onClick={() => setFormOpen(true)} data-testid="new-connection">New connection</Button>}
       </Group>
 
-      <Card withBorder padding="md">
-        <Stepper active={step} size="sm" allowNextStepsSelect={false}>
-          <Stepper.Step label="Connect" description={connection ? connection.name : 'Server credentials'} icon={<IconServer size={18} />} />
-          <Stepper.Step label="Database" description={database ?? 'Pick a database'} icon={<IconDatabase size={18} />} />
-          <Stepper.Step label="Table" description={table ? tableKey(table) : 'Pick a table'} icon={<IconTable size={18} />} />
-          <Stepper.Step
-            label="Columns"
-            description={selected.length ? `${selected.length} selected` : 'Tick the columns'}
-            icon={<IconColumns size={18} />}
-          />
-          <Stepper.Step label="Preview" description="Top 100 rows" icon={<IconEye size={18} />} />
-        </Stepper>
-      </Card>
-
       {editing && (
-        <Card withBorder>
+        <Modal opened onClose={()=>setEditing(null)} title="Edit connection" size="lg">
           <ConnectionForm key={editing.id} existing={editing} isAdmin={user.role === 'Admin'}
             onCancel={() => setEditing(null)} onConnected={(result) => { onConnected(result); setEditing(null) }} />
-        </Card>
+        </Modal>
       )}
       {connections.isLoading ? (
         <Skeleton h={60} />
       ) : connections.error ? (
         <Alert color="red">{connections.error.message}</Alert>
       ) : noConnections ? (
-        <Card withBorder padding="lg">
+        <Card withBorder padding="lg" className="connection-empty">
           <Stack gap="xs" mb="md">
             <Group gap="xs">
               <IconPlugConnected size={20} />
@@ -346,7 +352,7 @@ export default function ExplorerPage() {
                 </Group>
               </Anchor>
               {database && (
-                <Anchor size="sm" onClick={() => { setTable(null); setSelected([]); setPreview(null) }}>
+                <Anchor size="sm" onClick={() => { setTable(null); setSelected([]); setStamp(''); setFilterColumn(null); setFilterText(''); setPreview(null) }}>
                   <Group gap={4} wrap="nowrap">
                     <IconDatabase size={14} />
                     {database}
@@ -377,7 +383,7 @@ export default function ExplorerPage() {
           {restricted.length > 0 && <AccessGuide key={connection.id} databases={restricted} login={info?.loginName}
             admin={user.role === 'Admin'} busy={test.isPending}
             retry={() => test.mutate(connection.id, { onSuccess: refreshSchema })} />}
-          <SimpleGrid cols={{ base: 1, md: 3 }}>
+          <div className="explorer-workspace"><div className="explorer-catalog">
             <PickList
               testId="database-list"
               title="Databases"
@@ -425,7 +431,11 @@ export default function ExplorerPage() {
                   ) : undefined,
               }))}
             />
-            <ColumnPicker
+          </div><div className="explorer-results">
+          {table && <Card withBorder padding="sm"><Stack gap="xs">
+            <Group justify="space-between"><div><Text fw={600}>{tableKey(table)}</Text><Text size="xs" c="dimmed">{selected.length} of {columns.data?.length ?? 0} columns selected</Text></div>
+              <Button variant="default" size="xs" onClick={()=>setShowColumns(v=>!v)}>{showColumns?'Hide columns':'Choose columns'}</Button></Group>
+            {showColumns && <ColumnPicker
               columns={columns.data}
               loading={columns.isLoading}
               error={columns.error?.message}
@@ -435,24 +445,24 @@ export default function ExplorerPage() {
                 setSelected(cols)
                 setPreview(null)
               }}
-            />
-          </SimpleGrid>
-
-          {table && !license?.readOnly && (times.length && readings.length && readings.length <= 24 ?
-            <LiveMonitor key={connection.id + liveSelection} url={base + '/' + connection.id + '/live'}
-              selection={liveSelection} times={times} render={snapshot => <PreviewTable preview={snapshot} />} /> :
-            <Text size="sm" c="dimmed">Live monitoring needs a date/time column and 1–24 selected numeric columns.</Text>)}
+            />}
+          </Stack></Card>}
           {table && (
+            <Card withBorder padding="sm"><Stack gap="xs">
+            <Group justify="space-between"><Text fw={600} size="sm">Record filter</Text><Button size="xs" variant="subtle" onClick={()=>{setFilterColumn(null);setFilterText('');setPreview(null)}}>Clear</Button></Group>
             <Group align="end">
               <Select label="Filter column" placeholder="Any record" clearable value={filterColumn}
-                onChange={(value) => { setFilterColumn(value); setPreview(null) }}
+                onChange={(value) => { setFilterColumn(value); if(!value)setFilterText(''); setPreview(null) }}
                 data={(columns.data ?? []).filter((column) =>
                   ['char', 'nchar', 'varchar', 'nvarchar', 'text', 'ntext'].includes(column.dataType)).map((column) => column.name)} />
               <TextInput label="Contains text" value={filterText} maxLength={500} disabled={!filterColumn}
                 onChange={(event) => { setFilterText(event.currentTarget.value); setPreview(null) }} />
             </Group>
+            <Text size="xs" c="dimmed">Applies to preview and SQL exports only. Monitoring records the complete approved source.</Text>
+            {!filterReady && <Text size="xs" c="orange">Choose a column and enter text, or clear the filter.</Text>}
+            </Stack></Card>
           )}
-          <Card withBorder padding="sm">
+          {table && <Card withBorder padding="sm">
             <Group justify="space-between">
               <Text size="sm" c="dimmed">
                 {selected.length === 0
@@ -464,7 +474,7 @@ export default function ExplorerPage() {
                   leftSection={<IconEye size={16} />}
                   onClick={() => runPreview.mutate()}
                   loading={runPreview.isPending}
-                  disabled={selected.length === 0 || !!busyExport}
+                  disabled={selected.length === 0 || busy || !filterReady}
                   data-testid="preview-button"
                 >
                   Preview data
@@ -475,7 +485,7 @@ export default function ExplorerPage() {
                   leftSection={<IconFileTypePdf size={16} />}
                   onClick={() => exportAs('pdf')}
                   loading={busyExport === 'pdf'}
-                  disabled={selected.length === 0 || !!busyExport || runPreview.isPending || license?.readOnly}
+                  disabled={selected.length === 0 || busy || !filterReady || license?.readOnly}
                 >
                   PDF
                 </Button>
@@ -485,17 +495,31 @@ export default function ExplorerPage() {
                   leftSection={<IconFileSpreadsheet size={16} />}
                   onClick={() => exportAs('xlsx')}
                   loading={busyExport === 'xlsx'}
-                  disabled={selected.length === 0 || !!busyExport || runPreview.isPending || license?.readOnly}
+                  disabled={selected.length === 0 || busy || !filterReady || license?.readOnly}
                 >
                   Excel
                 </Button>
               </Group>
             </Group>
-          </Card>
+          </Card>}
+          {table && <Card withBorder padding="sm"><Stack gap="xs">
+            <Group justify="space-between"><Text fw={600} size="sm">Monitoring</Text>
+              {active ? <Button size="xs" onClick={()=>navigate('/dashboard?source='+encodeURIComponent(active.id))}>Open dashboard</Button> :
+                user.role==='Admin'&&!license?.readOnly&&<Button size="xs" disabled={!timestamp||busy||history.isLoading||!!history.error} loading={startCollection.isPending} onClick={()=>startCollection.mutate()}>Start collection</Button>}
+            </Group>
+            {history.error && <Text size="xs" c="red">{history.error.message}</Text>}
+            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&!existing&&<Select label="Recording time column (one-time setup)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')} searchable/>}
+            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&existing&&!times.includes(existing.source.timestamp)&&<Select label="Recording time column (schema changed)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')}/>}
+            {!times.length&&!columns.isLoading&&<Text size="xs" c="dimmed">This table has no supported recording time column. Preview and export are still available.</Text>}
+            {timestamp&&<Text size="xs" c="dimmed">Recording time: {timestamp} · {active?'Recording in background':'Full source history, independent of preview filters'}</Text>}
+            <Button variant="subtle" size="xs" onClick={()=>navigate('/reports?'+new URLSearchParams({connection:connection.id,database:database!,table:tableKey(table)}).toString())}>Open report layouts for this source</Button>
+          </Stack></Card>}
 
           {runPreview.error && <Alert color="red" title="Preview failed">{runPreview.error.message}</Alert>}
-          {runPreview.isPending && !preview && <Skeleton h={240} />}
-          {preview && <PreviewTable preview={preview} />}
+          {runPreview.isPending && !visiblePreview && <Skeleton h={240} />}
+          {visiblePreview && <PreviewTable preview={visiblePreview} />}
+          {!table && <Card withBorder padding="xl"><Text c="dimmed">Choose a database and table to view records.</Text></Card>}
+          </div></div>
         </>
       )}
 
@@ -538,7 +562,7 @@ function ColumnPicker({
   const toggle = (name: string) => onChange(set.has(name) ? selected.filter((n) => n !== name) : [...selected, name])
 
   return (
-    <Card withBorder padding="sm" data-testid="column-list">
+    <Card padding="xs" data-testid="column-list">
       <Stack gap="xs">
         <Group justify="space-between" wrap="nowrap">
           <Group gap={6}>
@@ -569,7 +593,7 @@ function ColumnPicker({
             data-testid="select-all-columns"
           />
         )}
-        <ScrollArea h={search || !columns ? 352 : 326} type="auto" offsetScrollbars>
+        <ScrollArea h={216} type="auto" offsetScrollbars>
           {loading ? (
             <Stack gap={6}>
               {Array.from({ length: 9 }, (_, i) => (
@@ -690,7 +714,7 @@ function PreviewTable({ preview }: { preview: PreviewResult }) {
                 <Table.Tr>
                   <Table.Td colSpan={preview.columns.length + 1}>
                     <Text c="dimmed" ta="center">
-                      The table is empty.
+                      No records match the current selection.
                     </Text>
                   </Table.Td>
                 </Table.Tr>

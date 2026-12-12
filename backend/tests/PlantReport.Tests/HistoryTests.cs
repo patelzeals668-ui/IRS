@@ -130,6 +130,17 @@ public class HistoryTests
     }
 
     [Fact]
+    public void TimestampSelectionUsesOnlyUnambiguousMetadataOrExplicitChoice()
+    {
+        var time = new PlantReport.Server.Explorer.ColumnEntry("LogTime",1,"datetime2","datetime2",false,false,null,null,null,"datetime");
+        var other = time with {Name="AlarmTime",Ordinal=2};
+        Assert.Equal("LogTime",HistoryReader.ResolveTimestamp([time],null));
+        Assert.Equal("AlarmTime",HistoryReader.ResolveTimestamp([time,other],"AlarmTime"));
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>HistoryReader.ResolveTimestamp([time,other],null));
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>HistoryReader.ResolveTimestamp([time],"Missing"));
+    }
+
+    [Fact]
     public void LatestQueryReadsCurrentRowRatherThanArchiveCursor()
     {
         Assert.EndsWith("ORDER BY [ID] DESC",HistoryReader.LatestQuery(Plan with {Cursor="ID"}));

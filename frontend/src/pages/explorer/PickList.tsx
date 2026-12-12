@@ -56,7 +56,7 @@ export default function PickList({ title, icon, items, loading, error, selected,
           rightSection={search ? <CloseButton size="xs" onClick={() => setSearch('')} aria-label="Clear search" /> : null}
           disabled={!items}
         />
-        <ScrollArea h={380} type="auto" offsetScrollbars>
+        <ScrollArea h={240} type="auto" offsetScrollbars>
           {loading ? (
             <Stack gap={6} data-testid={`${testId}-loading`}>
               {Array.from({ length: 9 }, (_, i) => (

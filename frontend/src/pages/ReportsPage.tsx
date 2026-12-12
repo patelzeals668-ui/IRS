@@ -16,6 +16,7 @@ import {
 } from '@mantine/core'
 import { IconFileSpreadsheet, IconFileTypePdf, IconPlayerPlay } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, download, formatCell, type DatabaseInfo, type ExplorerConnection, type ReportKind, type ReportRequest, type ReportResult } from '../api'
 import { notifyError, notifyOk } from '../notify'
 import { useSession } from '../session'
@@ -31,15 +32,17 @@ const optionKey = (option: ReportOption) => `${option.kind}:${option.table}`
 
 export default function ReportsPage() {
   const { license } = useSession()
+  const [params]=useSearchParams()
+  const [initialTable,setInitialTable]=useState(()=>params.get('table'))
   const [sources, setSources] = useState<ExplorerConnection[] | null>(null)
-  const [connectionId, setConnectionId] = useState<string | null>(null)
+  const [connectionId, setConnectionId] = useState<string | null>(()=>params.get('connection'))
   const [options, setOptions] = useState<ReportOption[] | null>(null)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [databases, setDatabases] = useState<DatabaseInfo[] | null>(null)
   const [dbError, setDbError] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
-  const [database, setDatabase] = useState<string | null>(null)
+  const [database, setDatabase] = useState<string | null>(()=>params.get('database'))
   const [table, setTable] = useState<string | null>(null)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -77,10 +80,10 @@ export default function ReportsPage() {
     api.get<ReportOption[]>(`/api/reports/options?${params}`).then((items) => {
       if (!active) return
       setOptions(items)
-      setTable(items[0] ? optionKey(items[0]) : null)
+      setTable(items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable) ? optionKey(items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable)!) : items[0] ? optionKey(items[0]) : null)
     }).catch((e: Error) => { if (active) setSchemaError(e.message) })
     return () => { active = false }
-  }, [connectionId, database, retry])
+  }, [connectionId, database, retry, initialTable])
 
   const selected = options?.find((option) => optionKey(option) === table)
   const dbOptions = (databases ?? []).filter((d) => showAll || d.looksLikeBdc || d.name === database).map((d) => d.name)
@@ -145,6 +148,7 @@ export default function ReportsPage() {
               placeholder={sources ? 'Select a connection' : 'Loading connections?'}
               disabled={busy !== null}
               onChange={(value) => {
+                setInitialTable(null)
                 setConnectionId(value)
                 setDatabase(null)
                 setDatabases(null)
@@ -160,6 +164,7 @@ export default function ReportsPage() {
               data={dbOptions}
               value={database}
               onChange={(v) => {
+                setInitialTable(null)
                 setDatabase(v)
                 setOptions(null)
                 setTable(null)
@@ -179,14 +184,14 @@ export default function ReportsPage() {
             />
           </SimpleGrid>
           <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
-            <TextInput type="datetime-local" label="From" value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
-            <TextInput type="datetime-local" label="To" value={to} onChange={(e) => setTo(e.currentTarget.value)} />
-            <TextInput label="User" placeholder="Any" value={user} onChange={(e) => setUser(e.currentTarget.value)} />
-            <TextInput label="Contains text" placeholder="Any" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+            <TextInput type="datetime-local" label="From" value={from} disabled={busy!==null} onChange={(e) => {setFrom(e.currentTarget.value);setResult(null)}} />
+            <TextInput type="datetime-local" label="To" value={to} disabled={busy!==null} onChange={(e) => {setTo(e.currentTarget.value);setResult(null)}} />
+            <TextInput label="User" placeholder="Any" value={user} disabled={busy!==null} onChange={(e) => {setUser(e.currentTarget.value);setResult(null)}} />
+            <TextInput label="Contains text" placeholder="Any" value={search} disabled={busy!==null} onChange={(e) => {setSearch(e.currentTarget.value);setResult(null)}} />
           </SimpleGrid>
           <Group justify="space-between">
             <Group>
-              <Switch label="Oldest first" checked={ascending} onChange={(e) => setAscending(e.currentTarget.checked)} />
+              <Switch label="Oldest first" checked={ascending} disabled={busy!==null} onChange={(e) => {setAscending(e.currentTarget.checked);setResult(null)}} />
               <Switch label="Show all databases" checked={showAll} onChange={(e) => setShowAll(e.currentTarget.checked)} />
             </Group>
             <Group>
