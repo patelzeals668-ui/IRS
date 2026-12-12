@@ -42,6 +42,39 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
         return $"SELECT TOP (@limit) {names} FROM {from} ORDER BY {Quote(s.Timestamp)} DESC";
     }
 
+    public static string LatestQuery(Profile p)
+    {
+        var s=p.Source;
+        var fields=string.Join(", ",p.Fields.Select(f=>Quote(f.Name)));
+        // The increasing identity is indexed and reflects the append sequence. With
+        // window-only sources, the latest source timestamp is a best-effort snapshot.
+        return $"SELECT TOP (1) {fields} FROM {Quote(s.Schema)}.{Quote(s.Table)} ORDER BY {Quote(p.Cursor ?? s.Timestamp)} DESC";
+    }
+
+    public async Task<string?> ReadLatest(ExplorerConnection connection, Profile p, CancellationToken ct)
+    {
+        await using var db=await factory.OpenAsync(connection,p.Source.Database,ct);
+        await using var cmd=new SqlCommand(LatestQuery(p),db) { CommandTimeout=5 };
+        await using var reader=await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? JsonSerializer.Serialize(ReadValues(reader)) : null;
+    }
+
+    private static object?[] ReadValues(SqlDataReader reader)
+    {
+        var values=new object?[reader.FieldCount];
+        for (var i=0;i<values.Length;i++)
+        {
+            var value=reader.GetValue(i);
+            if (value is string {Length: > 8192}) throw new ExplorerException(400,"Oversized text field. Use a reporting view.");
+            values[i]=value switch
+            {
+                DBNull => null, long n => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                decimal d => d.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => value
+            };
+        }
+        return values;
+    }
+
     public async Task<(List<string> Rows,long? Last)> Read(ExplorerConnection connection, Profile p, long? last, CancellationToken ct)
     {
         await using var db = await factory.OpenAsync(connection,p.Source.Database,ct);
@@ -53,17 +86,7 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
-            var values = new object?[reader.FieldCount];
-            for (var i=0; i<values.Length; i++)
-            {
-                var value = reader.GetValue(i);
-                if (value is string {Length: > 8192}) throw new ExplorerException(400,"Oversized text field. Use a reporting view.");
-                values[i] = value switch
-                {
-                    DBNull => null, long n => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    decimal d => d.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => value
-                };
-            }
+            var values = ReadValues(reader);
             if (cursor >= 0) last = Convert.ToInt64(reader.GetValue(cursor));
             rows.Add(JsonSerializer.Serialize(values));
         }

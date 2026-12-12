@@ -8,6 +8,7 @@ using PlantReport.Server.Licensing;
 namespace PlantReport.Server.History;
 
 public record CollectorState(string? Id, string Message, long DurationMs, bool Failed);
+public record LiveSnapshot(string ReadUtc, string? Payload);
 
 // One serialized worker per approved source. A slow or disconnected source cannot
 // block another source's polling loop. Archive transactions serialize SQLite writes.
@@ -16,7 +17,9 @@ public sealed class Collector(Archive archive, HistoryReader reader, ExplorerCon
 {
     private sealed record Worker(CancellationTokenSource Stop, Task Task);
     private readonly ConcurrentDictionary<string, CollectorState> statuses = new();
+    private readonly ConcurrentDictionary<string, LiveSnapshot> snapshots = new();
     public CollectorState? StatusFor(string id) => statuses.GetValueOrDefault(id);
+    public LiveSnapshot? SnapshotFor(string id) => snapshots.GetValueOrDefault(id);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -37,6 +40,7 @@ public sealed class Collector(Archive archive, HistoryReader reader, ExplorerCon
                         worker.Stop.Dispose();
                         workers.Remove(id);
                         statuses.TryRemove(id, out _);
+                        snapshots.TryRemove(id, out _);
                     }
                     foreach (var p in active.Values)
                     {
@@ -77,6 +81,10 @@ public sealed class Collector(Archive archive, HistoryReader reader, ExplorerCon
                     var source = store.Get(p.Owner,p.Source.Connection);
                     if (source.DataSource != p.Host) throw new ExplorerException(409,"Source changed. Reconfigure the archive.");
                     var state = archive.State(p.Id);
+                    // Read the current source independently from archive backfill.
+                    var payload = await reader.ReadLatest(source,p,ct);
+                    ct.ThrowIfCancellationRequested();
+                    snapshots[p.Id] = new(DateTimeOffset.UtcNow.ToString("O"),payload);
                     var batch = await reader.Read(source,p,state.LastId,ct);
                     ct.ThrowIfCancellationRequested();
                     archive.Commit(p,state,batch.Rows,batch.Last,DateTimeOffset.UtcNow);

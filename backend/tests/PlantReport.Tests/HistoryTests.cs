@@ -103,6 +103,14 @@ public class HistoryTests
     }
 
     [Fact]
+    public void LatestQueryReadsCurrentRowRatherThanArchiveCursor()
+    {
+        Assert.EndsWith("ORDER BY [ID] DESC",HistoryReader.LatestQuery(Plan with {Cursor="ID"}));
+        Assert.EndsWith("ORDER BY [LogTime] DESC",HistoryReader.LatestQuery(Plan));
+        Assert.Contains("TOP (1)",HistoryReader.LatestQuery(Plan));
+    }
+
+    [Fact]
     public void OfflineArchiveReportPreservesSourceValuesAndUsesObservationRange()
     {
         using var data = new TempAppData();

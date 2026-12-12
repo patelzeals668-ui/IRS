@@ -12,7 +12,7 @@ type Plan = { id:string; source:Source; fields:{name:string; kind:string; type:s
 type Status = { message:string; failed:boolean; durationMs:number }
 type Summary = { plans:Plan[]; activeIds:string[]; statuses:Record<string,Status|null>; capacity:number }
 type Row = { id:number; observed:string; values:unknown[] }
-type History = { lastPoll:string|null; lastChange:string|null; rows:Row[] }
+type History = { lastPoll:string|null; lastChange:string|null; rows:Row[]; live?:{readUtc:string;values:unknown[]|null}|null }
 const root = '/api/history'
 const catalog = '/api/explorer/connections'
 const show = (v:unknown) => v == null ? '—' : String(v).replace(/^(\d{4}-\d\d-\d\d)T/, '$1 ')
@@ -118,12 +118,14 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     queryFn:()=>api.get<History>(root+'/'+plan.id+(before?'?before='+before:'')),refetchInterval:active&&!before?1000:false,gcTime:0})
   const rows = history.data?.rows ?? []
   const current = rows[0]
+  const live = active&&!before ? history.data?.live : null
+  const currentValues = live ? live.values : current?.values
   const eventTable = /alarm|audit|event/i.test(plan.source.table)
   const parameters = plan.fields.map((f,i)=>({f,i})).filter(({f})=>
     (f.kind==='number'||f.kind==='bool') && f.name!==plan.cursor && !/^(id|recordid|rowid|sequence|index)$/i.test(f.name))
   const time = plan.fields.findIndex(f=>f.name===plan.source.timestamp)
   const age = (s?:string|null)=>s ? history.dataUpdatedAt-Date.parse(s) : Infinity
-  const stale = active && age(history.data?.lastPoll)>5000
+  const stale = active && (age(history.data?.lastPoll)>5000 || age(live?.readUtc)>5000)
   const quiet = active && age(history.data?.lastChange)>30000
   const state = history.error?'Service unavailable':before?'Historical page':!active?'Archived':status?.failed?'Read failed':!history.data?.lastPoll?'Waiting for SQL':stale?'Read overdue':quiet?'Connected · no new rows':'Receiving'
   return <>
@@ -133,10 +135,11 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
         <StatusBadge label={state} variant={state==='Receiving'?'running':state==='Read failed'||state==='Service unavailable'?'critical':before||!active?'offline':'warning'} styleType="pill" />
       </Group>
       <SimpleGrid cols={{base:1,sm:3}} mt="sm">
-        <div><Text size="xs" c="dimmed">Source timestamp</Text>{show(current?.values[time])}</div>
+        <div><Text size="xs" c="dimmed">{live?'Latest SQL source timestamp':'Archived source timestamp'}</Text>{show(currentValues?.[time])}</div>
         <div><Text size="xs" c="dimmed">Archived at · local time</Text>{local(current?.observed)}</div>
-        <div><Text size="xs" c="dimmed">Last successful service read</Text>{local(history.data?.lastPoll)}</div>
+        <div><Text size="xs" c="dimmed">Last successful archive read</Text>{local(history.data?.lastPoll)}</div>
       </SimpleGrid>
+      {active && !before && <Text size="sm" c="dimmed" mt="xs">{live?('Live SQL snapshot read '+local(live.readUtc)+(live.values?'':' · source has no rows')):'Waiting for live SQL snapshot · archived values shown below'}</Text>}
       {active && status && <Text c={status.failed?'red':'dimmed'} size="sm" mt="xs">{status.message} · {status.durationMs} ms</Text>}
     </Card>
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
@@ -154,11 +157,11 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     <div className="sensor-grid">
       {parameters.map(({f,i})=><article key={f.name}>
         <div className="scale"><strong>{f.name}</strong><span>{f.type}</span></div>
-        <div className="reading">{show(current?.values[i])}</div>
+        <div className="reading">{show(currentValues?.[i])}</div>
         {f.kind==='number' && f.name!==plan.cursor && <Trend rows={rows} time={time} column={i}/>}
       </article>)}
     </div>}
-    <Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use source times. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
+    <Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
     <ArchiveExport plan={plan}/>
     <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />
   </>

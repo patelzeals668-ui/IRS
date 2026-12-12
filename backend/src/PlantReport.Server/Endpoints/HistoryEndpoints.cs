@@ -75,14 +75,17 @@ public static class HistoryEndpoints
             ctx.Response.Headers["X-Content-SHA256"]=export.Sha256;
             return Results.File(export.Bytes,export.ContentType,export.FileName);
         }).RequireWritable();
-        group.MapGet("/{id}", (string id, long? before, Archive archive, ClaimsPrincipal me, ExplorerConnectionStore store) =>
+        group.MapGet("/{id}", (string id, long? before, Archive archive, ClaimsPrincipal me, ExplorerConnectionStore store, Collector collector) =>
         {
             var p = archive.List().Find(x=>x.Id==id);
             if (p==null || (!me.IsInRole(Roles.Admin) && !store.List(me.UserName()).Any(c=>c.Id==p.Source.Connection)))
                 return Results.NotFound();
             var state = archive.State(id);
             var rows = archive.Page(id,before).Select(r=>new { r.Id, r.Observed, values=JsonSerializer.Deserialize<JsonElement>(r.Payload) });
-            return Results.Ok(new { state.LastPoll, state.LastChange, rows });
+            var snapshot = before is null && archive.List(true).Any(x=>x.Id==id) ? collector.SnapshotFor(id) : null;
+            var live = snapshot is null ? null : new { snapshot.ReadUtc,
+                values = snapshot.Payload is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(snapshot.Payload) };
+            return Results.Ok(new { state.LastPoll, state.LastChange, rows, live });
         });
     }
 }
