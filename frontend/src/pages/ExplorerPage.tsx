@@ -1,3 +1,4 @@
+import LiveMonitor from './explorer/LiveMonitor'
 import AccessGuide from './explorer/AccessGuide'
 import {
   ActionIcon,
@@ -204,6 +205,9 @@ export default function ExplorerPage() {
 
   const step = !connection ? 0 : !database ? 1 : !table ? 2 : selected.length === 0 ? 3 : !preview ? 4 : 5
   const info = connectionId ? serverInfo[connectionId] : undefined
+  const times = (columns.data ?? []).filter(c => ['datetime','datetime2','datetimeoffset','smalldatetime'].includes(c.dataType)).map(c => c.name)
+  const readings = (columns.data ?? []).filter(c => c.kind === 'number' && selected.includes(c.name)).map(c => c.name)
+  const liveSelection = JSON.stringify({ database, schema: table?.schema, table: table?.name, values: readings })
   const restricted = databases.data?.filter(d => !d.isSystem && !d.accessible && d.state === 'ONLINE').map(d => d.name) ?? []
   const noConnections = connections.data?.length === 0
 
@@ -434,6 +438,10 @@ export default function ExplorerPage() {
             />
           </SimpleGrid>
 
+          {table && !license?.readOnly && (times.length && readings.length && readings.length <= 24 ?
+            <LiveMonitor key={connection.id + liveSelection} url={base + '/' + connection.id + '/live'}
+              selection={liveSelection} times={times} render={snapshot => <PreviewTable preview={snapshot} />} /> :
+            <Text size="sm" c="dimmed">Live monitoring needs a date/time column and 1–24 selected numeric columns.</Text>)}
           {table && (
             <Group align="end">
               <Select label="Filter column" placeholder="Any record" clearable value={filterColumn}

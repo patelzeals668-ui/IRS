@@ -63,6 +63,7 @@ public partial class Program
         services.AddSingleton<ExplorerConnectionStore>();
         services.AddSingleton<CredentialEnvelope>();
         services.AddSingleton<SchemaExplorer>();
+        services.AddSingleton<LiveMonitor>();
         services.AddSingleton(TimeProvider.System);
         services.AddProblemDetails();
 
