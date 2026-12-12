@@ -75,7 +75,7 @@ function ArchiveExport({plan}:{plan:Plan}) {
 
 function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|null|undefined}) {
   const [pages,setPages] = useState<number[]>([])
-  const [view,setView] = useState<string|null>('live')
+  const [view,setView] = useState('live')
   const before = pages.at(-1)
   const history = useQuery({queryKey:['history',plan.id,before],staleTime:0,
     queryFn:()=>api.get<History>(root+'/'+plan.id+(before?'?before='+before:'')),refetchInterval:active&&!before?1000:false,gcTime:0})
@@ -107,7 +107,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     </Card>
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
     {!plan.cursor && <Alert color="yellow">Window mode · latest 100 source rows per read. Without an increasing identity key, identical replacements or bursts can be missed.</Alert>}
-    <SegmentedControl value={view??'live'} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'},{value:'export',label:'Export'}]}/>
+    <SegmentedControl value={view} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'},{value:'export',label:'Export'}]}/>
     {view==='history' && <Group justify="space-between">
       <Text fw={600}>Historical records · {rows.length} loaded</Text>
       <Group gap="xs">
@@ -151,8 +151,8 @@ export default function Dashboard() {
     </Group>
     {(summary.error || stop.error) && <Alert color="red">Service status unavailable. Treat readings as stale. {summary.error?.message || stop.error?.message}</Alert>}
     {data && <Text size="sm" c="dimmed">{data.activeIds.length} accessible recording sources · system capacity {data.capacity}</Text>}
-    {data && !plan && admin && <Card withBorder><Text c="dimmed">No configured machine data. Choose the source in Data Explorer and start collection there.</Text><Button mt="sm" onClick={()=>navigate('/explorer')}>Open Data Explorer</Button></Card>}
-    {data && !plan && !admin && <Text>No accessible archives. Ask the site administrator to configure a shared source.</Text>}
+    {data && !plan && admin && !license?.readOnly && <Card withBorder><Text c="dimmed">No configured machine data. Choose the source in Data Explorer and start collection there.</Text><Button mt="sm" onClick={()=>navigate('/explorer')}>Open Data Explorer</Button></Card>}
+    {data && !plan && (!admin||license?.readOnly) && <Text>No accessible archives. Ask the site administrator to configure a shared source.</Text>}
     {data && plan && <>
       <Select label="Machine data source" searchable allowDeselect={false} value={plan.id} onChange={v=>{if(v)setParams({source:v})}}
         data={data.plans.map(p=>({value:p.id,label:(data.activeIds.includes(p.id)?'Recording · ':'Archived · ')+label(p)}))}/>

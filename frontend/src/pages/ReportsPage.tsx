@@ -80,7 +80,8 @@ export default function ReportsPage() {
     api.get<ReportOption[]>(`/api/reports/options?${params}`).then((items) => {
       if (!active) return
       setOptions(items)
-      setTable(items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable) ? optionKey(items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable)!) : items[0] ? optionKey(items[0]) : null)
+      const match=items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable)
+      setTable(match?optionKey(match):initialTable?null:items[0]?optionKey(items[0]):null)
     }).catch((e: Error) => { if (active) setSchemaError(e.message) })
     return () => { active = false }
   }, [connectionId, database, retry, initialTable])
@@ -139,6 +140,7 @@ export default function ReportsPage() {
           </Group>
         </Alert>
       )}
+      {initialTable && options && options.length>0 && !selected && <Alert>The selected source has no matching report layout. Choose a report explicitly or return to Data Explorer for a generic extract.</Alert>}
       {database && options?.length === 0 && <Alert>No supported report layouts were found. Open Data Explorer for a generic extract.</Alert>}
       <Card withBorder>
         <Stack>

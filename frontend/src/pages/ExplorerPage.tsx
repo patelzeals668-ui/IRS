@@ -40,7 +40,7 @@ import {
   IconTrash,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   api,
@@ -83,7 +83,7 @@ export default function ExplorerPage() {
   const [filterColumn, setFilterColumn] = useState<string | null>(null)
   const [filterText, setFilterText] = useState('')
   const [preview, setPreview] = useState<{result:PreviewResult; key:string} | null>(null)
-  const [showColumns,setShowColumns] = useState(()=>!!params.get('table'))
+  const [showColumns,setShowColumns] = useState(false)
   const [stamp,setStamp] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [busyExport, setBusyExport] = useState<string | null>(null)
@@ -122,6 +122,15 @@ export default function ExplorerPage() {
       ),
     enabled: !!connectionId && !!database && !!table,
   })
+
+  const initialized = useRef('')
+  useEffect(()=>{
+    if (!connectionId || !database || !table || !columns.data) return
+    const key=JSON.stringify([connectionId,database,table.schema,table.name])
+    if(initialized.current===key)return
+    initialized.current=key
+    setSelected(columns.data.filter(c=>c.kind!=='binary').map(c=>c.name))
+  },[connectionId,database,table,columns.data])
 
   const selection = () => ({
     database: database!,
@@ -163,6 +172,7 @@ export default function ExplorerPage() {
     setConnectionId(id)
     setDatabase(connections.data?.find(c=>c.id===id)?.database ?? null)
     setTable(null)
+    initialized.current=''
     setSelected([])
     setStamp('')
     setFilterColumn(null)
@@ -174,6 +184,7 @@ export default function ExplorerPage() {
     if (db === database) return
     setDatabase(db)
     setTable(null)
+    initialized.current=''
     setSelected([])
     setStamp('')
     setFilterColumn(null)
@@ -184,7 +195,8 @@ export default function ExplorerPage() {
   function chooseTable(t: TableRef) {
     if (table && tableKey(t) === tableKey(table)) return
     setTable(t)
-    setShowColumns(true)
+    setShowColumns(false)
+    initialized.current=''
     setSelected([])
     setStamp('')
     setFilterColumn(null)
@@ -223,9 +235,10 @@ export default function ExplorerPage() {
   const times = (columns.data ?? []).filter(c => ['datetime','datetime2','datetimeoffset','smalldatetime'].includes(c.dataType)).map(c => c.name)
   const history = useQuery({queryKey:['archive'],queryFn:()=>api.get<{plans:{id:string;source:{connection:string;database:string;schema:string;table:string;timestamp:string}}[];activeIds:string[]}>('/api/history/'),staleTime:0,enabled:!!table})
   const matching = history.data?.plans.filter(p=>p.source.connection===connectionId&&p.source.database===database&&p.source.schema===table?.schema&&p.source.table===table?.name) ?? []
-  const existing=matching.length===1?matching[0]:undefined
+  const running=matching.filter(p=>history.data?.activeIds.includes(p.id))
+  const existing=running.length===1?running[0]:matching.length===1?matching[0]:undefined
   const timestamp=times.includes(stamp)?stamp:existing&&times.includes(existing.source.timestamp)?existing.source.timestamp:times.length===1?times[0]:''
-  const active=matching.find(p=>p.source.timestamp===timestamp&&history.data?.activeIds.includes(p.id))
+  const active=matching.find(p=>p.source.timestamp===timestamp&&history.data?.activeIds.includes(p.id)) ?? (running.length===1?running[0]:undefined)
   const startCollection=useMutation({mutationFn:()=>api.post<{id:string}>('/api/history/start',{connection:connectionId,database,schema:table!.schema,table:table!.name,timestamp}),
     onSuccess:p=>{void qc.invalidateQueries({queryKey:['archive']});navigate('/dashboard?source='+encodeURIComponent(p.id))},onError:notifyError})
   const filterReady=(!filterColumn&&!filterText.trim())||!!(filterColumn&&filterText.trim())
@@ -322,7 +335,8 @@ export default function ExplorerPage() {
                 ))}
               </Group>
             </Stack>
-            {connection && (
+            {connectionId && connections.data && !connection && <Alert color="orange">The selected saved connection is unavailable. Choose an accessible connection above.</Alert>}
+      {connection && (
               <Tooltip label="Reload databases, tables and columns from the server">
                 <ActionIcon variant="default" size="lg" onClick={refreshSchema} aria-label="Refresh schema" loading={databases.isFetching}>
                   <IconRefresh size={16} />
@@ -352,7 +366,7 @@ export default function ExplorerPage() {
                 </Group>
               </Anchor>
               {database && (
-                <Anchor size="sm" onClick={() => { setTable(null); setSelected([]); setStamp(''); setFilterColumn(null); setFilterText(''); setPreview(null) }}>
+                <Anchor size="sm" onClick={() => { setTable(null); initialized.current=''; setSelected([]); setStamp(''); setFilterColumn(null); setFilterText(''); setPreview(null) }}>
                   <Group gap={4} wrap="nowrap">
                     <IconDatabase size={14} />
                     {database}
@@ -446,9 +460,6 @@ export default function ExplorerPage() {
                 setPreview(null)
               }}
             />}
-          </Stack></Card>}
-          {table && (
-            <Card withBorder padding="sm"><Stack gap="xs">
             <Group justify="space-between"><Text fw={600} size="sm">Record filter</Text><Button size="xs" variant="subtle" onClick={()=>{setFilterColumn(null);setFilterText('');setPreview(null)}}>Clear</Button></Group>
             <Group align="end">
               <Select label="Filter column" placeholder="Any record" clearable value={filterColumn}
@@ -460,16 +471,9 @@ export default function ExplorerPage() {
             </Group>
             <Text size="xs" c="dimmed">Applies to preview and SQL exports only. Monitoring records the complete approved source.</Text>
             {!filterReady && <Text size="xs" c="orange">Choose a column and enter text, or clear the filter.</Text>}
-            </Stack></Card>
-          )}
-          {table && <Card withBorder padding="sm">
             <Group justify="space-between">
-              <Text size="sm" c="dimmed">
-                {selected.length === 0
-                  ? 'Select a table and tick the columns you need.'
-                  : `${selected.length} column(s) from ${database} › ${table && tableKey(table)}`}
-              </Text>
-              <Group>
+              <Text size="xs" c="dimmed">{selected.length===0?'Choose columns to preview.':'Read-only SQL preview'}</Text>
+              <Group gap="xs">
                 <Button
                   leftSection={<IconEye size={16} />}
                   onClick={() => runPreview.mutate()}
@@ -501,7 +505,10 @@ export default function ExplorerPage() {
                 </Button>
               </Group>
             </Group>
-          </Card>}
+          </Stack></Card>}
+          {runPreview.error && <Alert color="red" title="Preview failed">{runPreview.error.message}</Alert>}
+          {runPreview.isPending && !visiblePreview && <Skeleton h={240} />}
+          {visiblePreview && <PreviewTable preview={visiblePreview} />}
           {table && <Card withBorder padding="sm"><Stack gap="xs">
             <Group justify="space-between"><Text fw={600} size="sm">Monitoring</Text>
               {active ? <Button size="xs" onClick={()=>navigate('/dashboard?source='+encodeURIComponent(active.id))}>Open dashboard</Button> :
@@ -511,13 +518,10 @@ export default function ExplorerPage() {
             {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&!existing&&<Select label="Recording time column (one-time setup)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')} searchable/>}
             {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&existing&&!times.includes(existing.source.timestamp)&&<Select label="Recording time column (schema changed)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')}/>}
             {!times.length&&!columns.isLoading&&<Text size="xs" c="dimmed">This table has no supported recording time column. Preview and export are still available.</Text>}
-            {timestamp&&<Text size="xs" c="dimmed">Recording time: {timestamp} · {active?'Recording in background':'Full source history, independent of preview filters'}</Text>}
-            <Button variant="subtle" size="xs" onClick={()=>navigate('/reports?'+new URLSearchParams({connection:connection.id,database:database!,table:tableKey(table)}).toString())}>Open report layouts for this source</Button>
+            {timestamp&&<Text size="xs" c="dimmed">{active?'Recording in background':'Full source history, independent of preview filters'}</Text>}
+            <Button variant="subtle" size="xs" disabled={busy} onClick={()=>navigate('/reports?'+new URLSearchParams({connection:connection.id,database:database!,table:tableKey(table)}).toString())}>Open report layouts for this source</Button>
           </Stack></Card>}
 
-          {runPreview.error && <Alert color="red" title="Preview failed">{runPreview.error.message}</Alert>}
-          {runPreview.isPending && !visiblePreview && <Skeleton h={240} />}
-          {visiblePreview && <PreviewTable preview={visiblePreview} />}
           {!table && <Card withBorder padding="xl"><Text c="dimmed">Choose a database and table to view records.</Text></Card>}
           </div></div>
         </>
