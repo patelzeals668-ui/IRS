@@ -30,12 +30,59 @@ public class HistoryTests
         var db = new Archive(data.Paths);
         db.SetActive(Plan);
         db.Commit(Plan,db.State("a"),["[1]"],null,T);
-        db.SetActive(null);
+        db.Pause("a");
         db.Commit(Plan,db.State("a"),["[2]"],null,T.AddSeconds(1));
         db.SetActive(Plan with {Id="b"});
         Assert.Single(db.Page("a",null));
         Assert.Empty(db.Page("b",null));
         Assert.Equal("b",Assert.Single(db.List(true)).Id);
+    }
+
+    [Fact]
+    public void MultipleSourcesKeepIndependentCursorsAndPauseDoesNotAffectOthers()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var first = Plan with { Cursor="ID" };
+        var second = first with { Id="b" };
+        db.SetActive(first);
+        db.SetActive(second);
+        db.Commit(first,db.State("a"),["[10]"],10,T);
+        db.Commit(second,db.State("b"),["[20]"],20,T);
+        Assert.Equal(2,db.List(true).Count);
+        db.Pause("a");
+        Assert.Equal("b",Assert.Single(db.List(true)).Id);
+        var restarted = new Archive(data.Paths);
+        Assert.Equal(10L,restarted.State("a").LastId);
+        Assert.Equal(20L,restarted.State("b").LastId);
+        Assert.Single(restarted.Page("a",null));
+        Assert.Single(restarted.Page("b",null));
+    }
+
+    [Fact]
+    public void InFlightReadCannotCommitAfterPauseAndResume()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        db.SetActive(Plan);
+        var prior = db.State("a");
+        db.Pause("a");
+        db.SetActive(Plan);
+        db.Commit(Plan,prior,["[1]"],null,T);
+        Assert.Empty(db.Page("a",null));
+        db.Commit(Plan,db.State("a"),["[2]"],null,T);
+        Assert.Equal("[2]",Assert.Single(db.Page("a",null)).Payload);
+    }
+
+    [Fact]
+    public void CapacityIsBoundedAndRestartPreservesActiveProfiles()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        for(var i=0;i<Archive.MaxActive;i++) db.SetActive(Plan with {Id=i.ToString()});
+        Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>db.SetActive(Plan with {Id="extra"}));
+        db.SetActive(Plan with {Id="0"});
+        Assert.Equal(Archive.MaxActive,new Archive(data.Paths).List(true).Count);
     }
 
     [Fact]

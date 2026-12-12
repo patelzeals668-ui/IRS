@@ -9,7 +9,8 @@ import { ArchiveGrid } from '../zeroui/ArchiveGrid'
 
 type Source = { connection:string; database:string; schema:string; table:string; timestamp:string }
 type Plan = { id:string; source:Source; fields:{name:string; kind:string; type:string}[]; cursor:string|null; host:string }
-type Summary = { plans:Plan[]; active:string|null; status:{ message:string; failed:boolean; durationMs:number }|null }
+type Status = { message:string; failed:boolean; durationMs:number }
+type Summary = { plans:Plan[]; activeIds:string[]; statuses:Record<string,Status|null>; capacity:number }
 type Row = { id:number; observed:string; values:unknown[] }
 type History = { lastPoll:string|null; lastChange:string|null; rows:Row[] }
 const root = '/api/history'
@@ -18,7 +19,7 @@ const show = (v:unknown) => v == null ? '—' : String(v).replace(/^(\d{4}-\d\d-
 const local = (s?:string|null) => s ? new Date(s).toLocaleString() : 'Pending'
 const label = (p:Plan) => [p.host,p.source.database,p.source.schema + '.' + p.source.table,p.source.timestamp].join(' / ')
 
-function Setup({ active, done }:{active:boolean;done:(id:string)=>void}) {
+function Setup({ done }:{done:(id:string)=>void}) {
   const [id,setId] = useState('')
   const [db,setDb] = useState('')
   const [target,setTarget] = useState('')
@@ -50,9 +51,9 @@ function Setup({ active, done }:{active:boolean;done:(id:string)=>void}) {
     </SimpleGrid>
     {connections.data?.length===0 && <Text>Add a saved SQL connection in Data Explorer first.</Text>}
     {columns.data && <Text size="sm">All {columns.data.length} columns · {columns.data.map(c=>c.name).join(', ')}</Text>}
-    <Text size="sm" c="dimmed">One table at a time. Closing the window leaves collection running. Switching tables keeps previous history.</Text>
+    <Text size="sm" c="dimmed">Add one approved table at a time. Other sources continue recording. Closing the window leaves collection running.</Text>
     {error && <Alert color="red">{error.message}</Alert>}
-    <Group><Button disabled={!timestamp || !table} loading={start.isPending} onClick={()=>start.mutate()}>{active?'Switch collection source':'Start collection'}</Button></Group>
+    <Group><Button disabled={!timestamp || !table} loading={start.isPending} onClick={()=>start.mutate()}>Start collection</Button></Group>
   </Stack></Card>
 }
 
@@ -82,17 +83,21 @@ function Trend({rows,column,time}:{rows:Row[];column:number;time:number}) {
   </>
 }
 
-function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Summary['status']}) {
+function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|null|undefined}) {
   const [pages,setPages] = useState<number[]>([])
   const before = pages.at(-1)
   const history = useQuery({queryKey:['history',plan.id,before],staleTime:0,
     queryFn:()=>api.get<History>(root+'/'+plan.id+(before?'?before='+before:'')),refetchInterval:active&&!before?1000:false,gcTime:0})
   const rows = history.data?.rows ?? []
   const current = rows[0]
+  const eventTable = /alarm|audit|event/i.test(plan.source.table)
+  const parameters = plan.fields.map((f,i)=>({f,i})).filter(({f})=>
+    (f.kind==='number'||f.kind==='bool') && f.name!==plan.cursor && !/^(id|recordid|rowid|sequence|index)$/i.test(f.name))
   const time = plan.fields.findIndex(f=>f.name===plan.source.timestamp)
   const age = (s?:string|null)=>s ? history.dataUpdatedAt-Date.parse(s) : Infinity
-  const stale = active && (age(history.data?.lastPoll)>5000 || age(history.data?.lastChange)>30000)
-  const state = history.error?'Service unavailable':before?'Historical page':!active?'Archived':status?.failed?'Read failed':!history.data?.lastPoll?'Waiting for SQL':stale?'Stale · no recent change':'Receiving'
+  const stale = active && age(history.data?.lastPoll)>5000
+  const quiet = active && age(history.data?.lastChange)>30000
+  const state = history.error?'Service unavailable':before?'Historical page':!active?'Archived':status?.failed?'Read failed':!history.data?.lastPoll?'Waiting for SQL':stale?'Read overdue':quiet?'Connected · no new rows':'Receiving'
   return <>
     <Card withBorder>
       <Group justify="space-between">
@@ -109,21 +114,23 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Summary[
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
     {!plan.cursor && <Alert color="yellow">Window mode · latest 100 source rows per read. Without an increasing identity key, identical replacements or bursts can be missed.</Alert>}
     <Group justify="space-between">
-      <Text fw={600}>{plan.fields.length} columns · {rows.length} archived records</Text>
+      <Text fw={600}>{eventTable?'Event history': 'Process readings'} · {rows.length} loaded records</Text>
       <Group gap="xs">
         <Button variant="default" disabled={rows.length<120} onClick={()=>setPages([...pages,rows[rows.length-1].id])}>Older</Button>
         <Button variant="default" disabled={!before} onClick={()=>setPages(pages.slice(0,-1))}>Newer</Button>
         <Button variant="light" disabled={!before} onClick={()=>setPages([])}>Latest</Button>
       </Group>
     </Group>
+    {eventTable ? <Alert color="blue">Event table · use the recorded event list below. Event data is not a continuous process signal.</Alert> :
+      parameters.length===0 ? <Alert color="blue">No numeric or Boolean process parameters detected. All original fields remain available in the record list.</Alert> :
     <div className="sensor-grid">
-      {plan.fields.map((f,i)=><article key={f.name}>
+      {parameters.map(({f,i})=><article key={f.name}>
         <div className="scale"><strong>{f.name}</strong><span>{f.type}</span></div>
         <div className="reading">{show(current?.values[i])}</div>
         {f.kind==='number' && f.name!==plan.cursor && <Trend rows={rows} time={time} column={i}/>}
       </article>)}
-    </div>
-    <Text size="xs" c="dimmed">Charts use source times. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
+    </div>}
+    <Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use source times. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>
     <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />
   </>
 }
@@ -133,25 +140,26 @@ export default function Dashboard() {
   const [chosen,choose] = useState('')
   const [edit,setEdit] = useState(false)
   const summary = useQuery({queryKey:['archive'],queryFn:()=>api.get<Summary>(root+'/'),refetchInterval:1000,staleTime:0})
-  const stop = useMutation({mutationFn:()=>api.post(root+'/stop'),onSuccess:()=>summary.refetch()})
+  const stop = useMutation({mutationFn:(id:string)=>api.post(root+'/'+id+'/pause'),onSuccess:()=>summary.refetch()})
   const data = summary.data
-  const plan = data?.plans.find(p=>p.id===(chosen||data.active)) ?? data?.plans[0]
+  const plan = data?.plans.find(p=>p.id===(chosen||data.activeIds[0])) ?? data?.plans[0]
   const admin = user.role==='Admin'
   return <Stack>
     <Group justify="space-between">
-      <div><Title order={2}>Process dashboard</Title><Text c="dimmed" size="sm">Service collection and local history</Text></div>
+      <div><Title order={2}>Process dashboard</Title><Text c="dimmed" size="sm">Live SQL readings · persistent history · independent sources</Text></div>
       {admin && data && <Group>
-        {data.active && <Button color="orange" variant="light" loading={stop.isPending} onClick={()=>stop.mutate()}>Stop collection</Button>}
-        {!license?.readOnly && plan && <Button onClick={()=>setEdit(!edit)}>{edit?'Close settings':'Configure collection'}</Button>}
+        {plan && data.activeIds.includes(plan.id) && <Button color="orange" variant="light" loading={stop.isPending} onClick={()=>stop.mutate(plan.id)}>Pause selected source</Button>}
+        {!license?.readOnly && plan && <Button onClick={()=>setEdit(!edit)}>{edit?'Close settings':'Add or resume source'}</Button>}
       </Group>}
     </Group>
     {(summary.error || stop.error) && <Alert color="red">Service status unavailable. Treat readings as stale. {summary.error?.message || stop.error?.message}</Alert>}
-    {data && admin && !license?.readOnly && (edit || !plan) && <Setup active={!!data.active} done={id=>{choose(id);setEdit(false);void summary.refetch()}}/>}
+    {data && <Text size="sm" c="dimmed">{data.activeIds.length} accessible recording sources · system capacity {data.capacity}</Text>}
+    {data && admin && !license?.readOnly && (edit || !plan) && <Setup done={id=>{choose(id);setEdit(false);void summary.refetch()}}/>}
     {data && !plan && !admin && <Text>No accessible archives. Ask the site administrator to configure a shared source.</Text>}
     {data && plan && <>
-      <Select label="Saved histories" searchable allowDeselect={false} value={plan.id} onChange={v=>choose(v||'')}
-        data={data.plans.map(p=>({value:p.id,label:(data.active===p.id?'Recording · ':'')+label(p)}))}/>
-      <Readings key={plan.id} plan={plan} active={data.active===plan.id} status={data.status}/>
+      <Select label="Machine data source" searchable allowDeselect={false} value={plan.id} onChange={v=>choose(v||'')}
+        data={data.plans.map(p=>({value:p.id,label:(data.activeIds.includes(p.id)?'Recording · ':'Archived · ')+label(p)}))}/>
+      <Readings key={plan.id} plan={plan} active={data.activeIds.includes(plan.id)} status={data.statuses[plan.id]}/>
     </>}
   </Stack>
 }

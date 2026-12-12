@@ -8,7 +8,7 @@ namespace PlantReport.Server.History;
 public record SourceSelection(string Connection, string Database, string Schema, string Table, string Timestamp);
 public record Field(string Name, string Type, string Kind);
 public record Profile(string Id, string Owner, string Host, SourceSelection Source, Field[] Fields, string? Cursor);
-public record Progress(long? LastId, string Window, string? LastPoll, string? LastChange);
+public record Progress(long? LastId, string Window, string? LastPoll, string? LastChange, long Epoch);
 public record Sample(long Id, string Observed, string Payload);
 
 // Keep history out of the account database. Never delete history on pause, restart or reconfiguration.
@@ -17,6 +17,7 @@ public sealed class Archive(AppPaths paths)
     private readonly string file = Path.Combine(paths.DataDir, "history.db");
     private readonly Lock gate = new();
     private bool ready;
+    public const int MaxActive = 4;
 
     private SqliteConnection Open()
     {
@@ -33,11 +34,13 @@ public sealed class Archive(AppPaths paths)
                         CREATE TABLE IF NOT EXISTS Profiles(
                           Id TEXT PRIMARY KEY, Definition TEXT NOT NULL, Active INTEGER NOT NULL DEFAULT 0,
                           LastId INTEGER, Window TEXT NOT NULL DEFAULT '[]', LastPoll TEXT, LastChange TEXT);
-                        CREATE UNIQUE INDEX IF NOT EXISTS OneActive ON Profiles(Active) WHERE Active=1;
+                        DROP INDEX IF EXISTS OneActive;
                         CREATE TABLE IF NOT EXISTS Samples(
                           Id INTEGER PRIMARY KEY, Profile TEXT NOT NULL, Observed TEXT NOT NULL, Payload TEXT NOT NULL);
                         CREATE INDEX IF NOT EXISTS SamplePage ON Samples(Profile,Id);
                         """);
+                    if (!db.Query<string>("SELECT name FROM pragma_table_info('Profiles')").Contains("Epoch"))
+                        db.Execute("ALTER TABLE Profiles ADD COLUMN Epoch INTEGER NOT NULL DEFAULT 0");
                     ready = true;
                 }
             }
@@ -57,19 +60,33 @@ public sealed class Archive(AppPaths paths)
     {
         using var db = Open();
         using var tx = db.BeginTransaction();
-        db.Execute("UPDATE Profiles SET Active=0 WHERE Active=1", transaction:tx);
-        if (profile != null)
-            db.Execute("""
-                INSERT INTO Profiles(Id, Definition, Active) VALUES(@Id,@definition,1)
-                ON CONFLICT(Id) DO UPDATE SET Active=1
-                """, new { profile.Id, definition = JsonSerializer.Serialize(profile) }, tx);
+        if (profile is null)
+            db.Execute("UPDATE Profiles SET Active=0, Epoch=Epoch+1 WHERE Active=1", transaction:tx);
+        else
+        {
+            if (db.QuerySingle<int>("SELECT COUNT(*) FROM Profiles WHERE Id=@Id AND Active=1", new { profile.Id }, tx) == 0)
+            {
+                if (db.QuerySingle<int>("SELECT COUNT(*) FROM Profiles WHERE Active=1", transaction:tx) >= MaxActive)
+                    throw new PlantReport.Server.Explorer.ExplorerException(409, $"At most {MaxActive} sources can record simultaneously. Pause an existing source first.");
+                db.Execute("""
+                    INSERT INTO Profiles(Id, Definition, Active) VALUES(@Id,@definition,1)
+                    ON CONFLICT(Id) DO UPDATE SET Active=1, Epoch=Profiles.Epoch+1
+                    """, new { profile.Id, definition = JsonSerializer.Serialize(profile) }, tx);
+            }
+        }
         tx.Commit();
+    }
+
+    public void Pause(string id)
+    {
+        using var db = Open();
+        db.Execute("UPDATE Profiles SET Active=0, Epoch=Epoch+1 WHERE Id=@id AND Active=1", new { id });
     }
 
     public Progress State(string id)
     {
         using var db = Open();
-        return db.QuerySingle<Progress>("SELECT LastId, Window, LastPoll, LastChange FROM Profiles WHERE Id=@id", new { id });
+        return db.QuerySingle<Progress>("SELECT LastId, Window, LastPoll, LastChange, Epoch FROM Profiles WHERE Id=@id", new { id });
     }
 
     public List<Sample> Page(string id, long? before)
@@ -99,9 +116,9 @@ public sealed class Archive(AppPaths paths)
         var updated = db.Execute("""
             UPDATE Profiles SET LastId=@cursor, Window=@window, LastPoll=@time,
                 LastChange=CASE WHEN @changed THEN @time ELSE LastChange END
-            WHERE Id=@Id AND Active=1 AND LastPoll IS @prior
+            WHERE Id=@Id AND Active=1 AND Epoch=@epoch AND LastPoll IS @prior
             """, new { p.Id, cursor, window = p.Cursor == null ? JsonSerializer.Serialize(rows) : "[]", time,
-                changed = added.Count > 0, prior = previous.LastPoll }, tx);
+                changed = added.Count > 0, prior = previous.LastPoll, epoch = previous.Epoch }, tx);
         if (updated != 1) return;
         foreach (var payload in added)
             db.Execute("INSERT INTO Samples(Profile,Observed,Payload) VALUES(@Id,@time,@payload)", new { p.Id, time, payload }, tx);
