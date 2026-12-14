@@ -67,6 +67,10 @@ const keys = {
   columns: (id: string, db: string, schema: string, table: string) => ['explorer', id, 'columns', db, schema, table] as const,
 }
 
+type DiagnosticTarget = { id: string; database: string; schema: string; table: string }
+type DiagnosticStep = { state: 'passed'|'failed'|'skipped'; message: string }
+type DiagnosticResult = { principal: string|null; login: DiagnosticStep; database: DiagnosticStep; table: DiagnosticStep }
+
 type TableRef = { schema: string; name: string }
 const tableKey = (t: TableRef) => `${t.schema}.${t.name}`
 
@@ -88,6 +92,17 @@ export default function ExplorerPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [busyExport, setBusyExport] = useState<string | null>(null)
 
+  const [diagnosticTarget,setDiagnosticTarget] = useState<DiagnosticTarget|null>(null)
+  const diagnostics = useMutation({mutationFn:(target:DiagnosticTarget)=>{
+    const {id,...selection}=target
+    return api.post<DiagnosticResult>(`${base}/${id}/diagnostics`,selection)
+  }})
+  const openDiagnostics = (source:ExplorerConnection) => {
+    diagnostics.reset()
+    setDiagnosticTarget({id:source.id,database:(source.id===connectionId ? database : null) ?? source.database ?? '',
+      schema:source.id===connectionId ? table?.schema ?? 'dbo' : 'dbo',table:source.id===connectionId ? table?.name ?? '' : ''})
+  }
+  const closeDiagnostics = () => {if(!diagnostics.isPending){setDiagnosticTarget(null);diagnostics.reset()}}
   const [editing, setEditing] = useState<ExplorerConnection | null>(null)
   const saveDefault = useMutation({
     mutationFn: (id: string) => api.put(`${base}/${id}/default`, {}),
@@ -320,6 +335,9 @@ export default function ExplorerPage() {
                         <Menu.Item leftSection={<IconPlugConnected size={14} />} onClick={() => test.mutate(c.id)}>
                           Test connection
                         </Menu.Item>
+                        {user.role==='Admin' && <Menu.Item leftSection={<IconShieldCheck size={14} />} onClick={()=>openDiagnostics(c)}>
+                          Access diagnostics
+                        </Menu.Item>}
                         <Menu.Item onClick={() => saveDefault.mutate(c.id)}>Use as default</Menu.Item>
                         {c.owned && <Menu.Item onClick={() => setEditing(c)}>Edit</Menu.Item>}
                         {c.owned && <Menu.Item
@@ -335,7 +353,31 @@ export default function ExplorerPage() {
                 ))}
               </Group>
             </Stack>
-            {connectionId && connections.data && !connection && <Alert color="orange">The selected saved connection is unavailable. Choose an accessible connection above.</Alert>}
+            <Modal opened={!!diagnosticTarget} onClose={closeDiagnostics} title="SQL access diagnostics" size="lg">
+        {diagnosticTarget && <Stack>
+          <Text size="sm" c="dimmed">Tests the saved PlantReport connection without changing SQL or granting access. The table read does not display any source values.</Text>
+          <TextInput label="Database" value={diagnosticTarget.database} maxLength={128} disabled={diagnostics.isPending}
+            onChange={e=>{setDiagnosticTarget({...diagnosticTarget,database:e.currentTarget.value});diagnostics.reset()}}/>
+          <TextInput label="Schema" value={diagnosticTarget.schema} maxLength={128} disabled={diagnostics.isPending}
+            onChange={e=>{setDiagnosticTarget({...diagnosticTarget,schema:e.currentTarget.value});diagnostics.reset()}}/>
+          <TextInput label="Table or view (optional)" value={diagnosticTarget.table} maxLength={128} disabled={diagnostics.isPending}
+            onChange={e=>{setDiagnosticTarget({...diagnosticTarget,table:e.currentTarget.value});diagnostics.reset()}}/>
+          <Button onClick={()=>diagnostics.mutate(diagnosticTarget)} loading={diagnostics.isPending}
+            disabled={!!diagnosticTarget.table.trim()&&(!diagnosticTarget.database.trim()||!diagnosticTarget.schema.trim())}>Run read-only checks</Button>
+          {diagnostics.error && <Alert color="red">{diagnostics.error.message}</Alert>}
+          {diagnostics.data && <>
+            <Text size="sm" fw={600}>SQL identity: {diagnostics.data.principal ?? 'Not confirmed'}</Text>
+            {([{key:'login',label:'SQL login'},{key:'database',label:'Database access'},{key:'table',label:'Table read'}] as const).map(({key,label})=>{
+              const step=diagnostics.data[key]
+              return <Alert key={key} title={label+' · '+step.state} color={step.state==='passed'?'green':step.state==='failed'?'red':'gray'}>
+                {step.message}
+              </Alert>
+            })}
+          </>}
+        </Stack>}
+      </Modal>
+
+      {connectionId && connections.data && !connection && <Alert color="orange">The selected saved connection is unavailable. Choose an accessible connection above.</Alert>}
       {connection && (
               <Tooltip label="Reload databases, tables and columns from the server">
                 <ActionIcon variant="default" size="lg" onClick={refreshSchema} aria-label="Refresh schema" loading={databases.isFetching}>
@@ -446,6 +488,9 @@ export default function ExplorerPage() {
               }))}
             />
           </div><div className="explorer-results">
+          {user.role==='Admin' && database && <Group justify="flex-end">
+            <Button size="xs" variant="default" onClick={()=>openDiagnostics(connection)}>Access diagnostics</Button>
+          </Group>}
           {table && <Card withBorder padding="sm"><Stack gap="xs">
             <Group justify="space-between"><Text fw={600} size="sm">Machine monitoring</Text>
               {active ? <Button size="xs" onClick={()=>navigate('/dashboard?source='+encodeURIComponent(active.id))}>Open dashboard</Button> :

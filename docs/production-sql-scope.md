@@ -49,3 +49,23 @@ restart the PlantReport service after the edit. Do not put SQL passwords here.
 - Removing an approval stops new application reads after service restart and hides
   its archived records without deleting them. Apply local filesystem ACLs and an
   approved retention/disposal policy to archived data and backups.
+
+### Diagnose “No access” without changing permissions
+
+In Data Explorer, open the saved connection's menu and choose **Access
+diagnostics**. Only administrators can run this check. Enter the approved
+database and optionally its schema and table/view. Names can be entered even
+when SQL does not list them in Data Explorer.
+
+- **SQL login** identifies the account SQL actually accepted. The identity
+  probe reads only that identity; if the initial identity-only probe is
+  unavailable, a successful connection to the approved database also
+  confirms the identity.
+- **Database access** confirms that the saved connection can open the
+  selected database. An unapproved database is skipped without probing it.
+- **Table read** confirms SQL allows a read from the selected approved object.
+  An empty table still passes. The check returns no table values, and never
+  grants rights or changes data.
+
+Give the site's DBA the failed stage and sanitized error code, not a password.
+An allowlist approval and a SQL Server read grant are separate requirements.

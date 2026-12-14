@@ -121,6 +121,10 @@ public static class ExplorerEndpoints
             return Results.Ok(new ExplorerConnectResult(ExplorerConnectionDto.From(connection, owner), info));
         });
 
+        group.MapPost("/connections/{id}/diagnostics", async (string id, ConnectionDiagnosticRequest req,
+            ExplorerConnectionStore store, ConnectionDiagnostics diagnostics, ClaimsPrincipal me, CancellationToken ct) =>
+            Results.Ok(await diagnostics.Run(store.Get(me.UserName(),id),req,ct))).RequireAdmin();
+
         group.MapPost("/connections/{id}/test", async (string id, ExplorerConnectionStore store, SchemaExplorer explorer, ClaimsPrincipal me, CancellationToken ct) =>
         {
             var connection = store.Get(me.UserName(), id);

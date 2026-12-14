@@ -66,6 +66,7 @@ public partial class Program
         services.AddSingleton<ExplorerConnectionStore>();
         services.AddSingleton<CredentialEnvelope>();
         services.AddSingleton<SchemaExplorer>();
+        services.AddSingleton<ConnectionDiagnostics>();
         services.AddSingleton<LiveMonitor>();
         services.AddSingleton<Archive>();
         services.AddSingleton<HistoryReader>();
