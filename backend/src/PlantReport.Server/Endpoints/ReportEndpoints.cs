@@ -40,7 +40,9 @@ public static class ReportEndpoints
             var context = new ExportContext(req.Report, result,
                 settings.Get(SettingsKeys.SiteName) ?? SettingsKeys.DefaultSiteName,
                 me.FindFirstValue("display_name") ?? me.UserName(), DateTime.Now,
-                status.Mode == LicenseMode.Trial, Program.AppVersion);
+                status.Mode == LicenseMode.Trial, Program.AppVersion,
+                WindowsDesktopOperator: null,
+                WindowsServiceAccount: $"NT SERVICE\\{Program.ServiceName}");
 
             ct.ThrowIfCancellationRequested();
             var export = exports.Generate(context, format, source.Id, "Report.Exported", me.UserName(), ctx.ClientIp(), me.IsInRole("Admin") ? "Admin" : "Viewer");

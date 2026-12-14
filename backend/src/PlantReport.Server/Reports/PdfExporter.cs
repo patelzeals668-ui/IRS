@@ -11,11 +11,25 @@ public static class PdfExporter
         layout ??= new();
         var result = ctx.Result;
         var logo = layout.ReadLogo();
-        var printDetails = new List<string>();
-        if (layout.ShowPrintedAt) printDetails.Add($"Printed: {ctx.GeneratedAt:yyyy-MM-dd HH:mm:ss}");
-        if (layout.ShowPrintedBy) printDetails.Add($"Printed by: {ctx.GeneratedBy}");
-        if (layout.ShowRole && role.Length > 0) printDetails.Add($"Role: {role}");
-        if (layout.ShowReportType) printDetails.Add($"Report type: {ctx.Request.Kind}");
+        var headerDetails = new List<string>();
+        var footerDetails = new List<string>();
+        if (layout.HeaderShowPrintedAt) headerDetails.Add($"Printed: {ctx.GeneratedAt:yyyy-MM-dd HH:mm:ss}");
+        if (layout.HeaderShowPrintedBy) headerDetails.Add($"Printed by: {ctx.GeneratedBy}");
+        if (layout.HeaderShowRole && role.Length > 0) headerDetails.Add($"Role: {role}");
+        if (layout.HeaderShowReportType) headerDetails.Add($"Report type: {ctx.Request.Kind}");
+        if (layout.HeaderShowWindowsDesktopOperator && ctx.WindowsDesktopOperator is { } wdo)
+            headerDetails.Add($"Windows desktop operator: {wdo}");
+        if (layout.HeaderShowWindowsServiceAccount)
+            headerDetails.Add($"Windows service account: {ctx.WindowsServiceAccount}");
+
+        if (layout.FooterShowPrintedAt) footerDetails.Add($"Printed: {ctx.GeneratedAt:yyyy-MM-dd HH:mm:ss}");
+        if (layout.FooterShowPrintedBy) footerDetails.Add($"Printed by: {ctx.GeneratedBy}");
+        if (layout.FooterShowRole && role.Length > 0) footerDetails.Add($"Role: {role}");
+        if (layout.FooterShowReportType) footerDetails.Add($"Report type: {ctx.Request.Kind}");
+        if (layout.FooterShowWindowsDesktopOperator && ctx.WindowsDesktopOperator is { } wdo2)
+            footerDetails.Add($"Windows desktop operator: {wdo2}");
+        if (layout.FooterShowWindowsServiceAccount)
+            footerDetails.Add($"Windows service account: {ctx.WindowsServiceAccount}");
         var colCount = result.Columns.Count;
         var fontSize = colCount <= 6 ? 9f : colCount <= 10 ? 8f : colCount <= 16 ? 6.5f : 5.5f;
 
@@ -49,10 +63,10 @@ public static class PdfExporter
                             if (!string.IsNullOrWhiteSpace(layout.HeaderText))
                                 Aligned(c.Item(), layout.HeaderAlignment).Text(layout.HeaderText).FontSize(8);
                         });
-                        if (layout.PrintDetailsPlacement == "header" && printDetails.Count > 0)
+                        if (headerDetails.Count > 0)
                             row.ConstantItem(170).Column(c =>
                             {
-                                foreach (var line in printDetails) c.Item().AlignRight().Text(line).FontSize(8);
+                                foreach (var line in headerDetails) c.Item().AlignRight().Text(line).FontSize(8);
                             });
                     });
                     col.Item().PaddingTop(4).LineHorizontal(1).LineColor(Colors.Blue.Darken3);
@@ -116,8 +130,8 @@ public static class PdfExporter
                     col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten1);
                     if (!string.IsNullOrWhiteSpace(layout.FooterText))
                         Aligned(col.Item().PaddingTop(2), layout.FooterAlignment).Text(layout.FooterText).FontSize(8);
-                    if (layout.PrintDetailsPlacement == "footer" && printDetails.Count > 0)
-                        Aligned(col.Item().PaddingTop(2), layout.FooterAlignment).Text(string.Join("  |  ", printDetails)).FontSize(7);
+                    if (footerDetails.Count > 0)
+                        Aligned(col.Item().PaddingTop(2), layout.FooterAlignment).Text(string.Join("  |  ", footerDetails)).FontSize(7);
                     col.Item().PaddingTop(2).Row(row =>
                     {
                         row.RelativeItem().Text(t =>
