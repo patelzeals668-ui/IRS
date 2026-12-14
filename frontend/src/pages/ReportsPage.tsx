@@ -20,6 +20,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, download, formatCell, type DatabaseInfo, type ExplorerConnection, type ReportKind, type ReportRequest, type ReportResult } from '../api'
 import { notifyError, notifyOk } from '../notify'
 import { useSession } from '../session'
+import PdfLayoutDrawer from './PdfLayoutDrawer'
 
 interface ReportOption {
   kind: ReportKind
@@ -31,7 +32,7 @@ const PAGE_SIZE = 100
 const optionKey = (option: ReportOption) => `${option.kind}:${option.table}`
 
 export default function ReportsPage() {
-  const { license } = useSession()
+  const { license, user: signedInUser } = useSession()
   const [params]=useSearchParams()
   const [initialTable,setInitialTable]=useState(()=>params.get('table'))
   const [sources, setSources] = useState<ExplorerConnection[] | null>(null)
@@ -197,6 +198,7 @@ export default function ReportsPage() {
               <Switch label="Show all databases" checked={showAll} onChange={(e) => setShowAll(e.currentTarget.checked)} />
             </Group>
             <Group>
+              {signedInUser?.role === 'Admin' && <PdfLayoutDrawer readOnly={Boolean(license?.readOnly)} />}
               <Button leftSection={<IconPlayerPlay size={16} />} onClick={() => run(1)} loading={busy === 'run'} disabled={!selected || busy !== null}>
                 Run report
               </Button>

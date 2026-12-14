@@ -181,7 +181,7 @@ public static class ExplorerEndpoints
             };
 
             ct.ThrowIfCancellationRequested();
-            var export = exports.Generate(context, format, connection.Id, "Explorer.Exported", me.UserName(), ctx.ClientIp());
+            var export = exports.Generate(context, format, connection.Id, "Explorer.Exported", me.UserName(), ctx.ClientIp(), me.IsInRole("Admin") ? "Admin" : "Viewer");
             ctx.Response.Headers["X-Content-SHA256"] = export.Sha256;
             return Results.File(export.Bytes, export.ContentType, export.FileName);
         }).RequireWritable();

@@ -6,9 +6,16 @@ namespace PlantReport.Server.Reports;
 
 public static class PdfExporter
 {
-    public static byte[] Render(ExportContext ctx)
+    public static byte[] Render(ExportContext ctx, PdfLayout? layout = null, string role = "")
     {
+        layout ??= new();
         var result = ctx.Result;
+        var logo = layout.ReadLogo();
+        var printDetails = new List<string>();
+        if (layout.ShowPrintedAt) printDetails.Add($"Printed: {ctx.GeneratedAt:yyyy-MM-dd HH:mm:ss}");
+        if (layout.ShowPrintedBy) printDetails.Add($"Printed by: {ctx.GeneratedBy}");
+        if (layout.ShowRole && role.Length > 0) printDetails.Add($"Role: {role}");
+        if (layout.ShowReportType) printDetails.Add($"Report type: {ctx.Request.Kind}");
         var colCount = result.Columns.Count;
         var fontSize = colCount <= 6 ? 9f : colCount <= 10 ? 8f : colCount <= 16 ? 6.5f : 5.5f;
 
@@ -28,18 +35,25 @@ public static class PdfExporter
 
                 page.Header().Column(col =>
                 {
+                    if (logo is not null)
+                        Aligned(col.Item().PaddingBottom(4), layout.LogoAlignment).Width(88).Height(34).Image(logo).FitArea();
                     col.Item().Row(row =>
                     {
                         row.RelativeItem().Column(c =>
                         {
-                            c.Item().Text(ctx.SiteName).FontSize(10).SemiBold().FontColor(Colors.Grey.Darken2);
-                            c.Item().Text(result.Title).FontSize(16).Bold().FontColor(Colors.Blue.Darken3);
+                            if (layout.ShowCompanyTitle)
+                                Aligned(c.Item(), layout.HeaderAlignment).Text(string.IsNullOrWhiteSpace(layout.CompanyTitle) ? ctx.SiteName : layout.CompanyTitle)
+                                    .FontSize(10).SemiBold().FontColor(Colors.Grey.Darken2);
+                            if (layout.ShowReportTitle)
+                                Aligned(c.Item(), layout.HeaderAlignment).Text(result.Title).FontSize(16).Bold().FontColor(Colors.Blue.Darken3);
+                            if (!string.IsNullOrWhiteSpace(layout.HeaderText))
+                                Aligned(c.Item(), layout.HeaderAlignment).Text(layout.HeaderText).FontSize(8);
                         });
-                        row.ConstantItem(170).AlignRight().Column(c =>
-                        {
-                            c.Item().AlignRight().Text($"Printed: {ctx.GeneratedAt:yyyy-MM-dd HH:mm:ss}").FontSize(8);
-                            c.Item().AlignRight().Text($"Printed by: {ctx.GeneratedBy}").FontSize(8);
-                        });
+                        if (layout.PrintDetailsPlacement == "header" && printDetails.Count > 0)
+                            row.ConstantItem(170).Column(c =>
+                            {
+                                foreach (var line in printDetails) c.Item().AlignRight().Text(line).FontSize(8);
+                            });
                     });
                     col.Item().PaddingTop(4).LineHorizontal(1).LineColor(Colors.Blue.Darken3);
                 });
@@ -100,6 +114,10 @@ public static class PdfExporter
                 page.Footer().Column(col =>
                 {
                     col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten1);
+                    if (!string.IsNullOrWhiteSpace(layout.FooterText))
+                        Aligned(col.Item().PaddingTop(2), layout.FooterAlignment).Text(layout.FooterText).FontSize(8);
+                    if (layout.PrintDetailsPlacement == "footer" && printDetails.Count > 0)
+                        Aligned(col.Item().PaddingTop(2), layout.FooterAlignment).Text(string.Join("  |  ", printDetails)).FontSize(7);
                     col.Item().PaddingTop(2).Row(row =>
                     {
                         row.RelativeItem().Text(t =>
@@ -109,7 +127,7 @@ public static class PdfExporter
                             if (ctx.Trial)
                                 t.Span("  -  TRIAL VERSION, NOT FOR PRODUCTION USE").FontColor(Colors.Red.Medium).SemiBold();
                         });
-                        row.RelativeItem().AlignRight().Text(t =>
+                        if (layout.ShowPageNumbers) row.RelativeItem().AlignRight().Text(t =>
                         {
                             t.DefaultTextStyle(x => x.FontSize(7).FontColor(Colors.Grey.Darken1));
                             t.Span("Page ");
@@ -122,6 +140,13 @@ public static class PdfExporter
             });
         }).GeneratePdf();
     }
+
+    private static IContainer Aligned(IContainer container, string alignment) => alignment switch
+    {
+        "center" => container.AlignCenter(),
+        "right" => container.AlignRight(),
+        _ => container.AlignLeft()
+    };
 
     private static void HeaderCell(IContainer cell, string text) =>
         cell.Background(Colors.Blue.Darken3).PaddingVertical(3).PaddingHorizontal(4)

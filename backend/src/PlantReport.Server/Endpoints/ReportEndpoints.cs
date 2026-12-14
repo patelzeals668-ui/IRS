@@ -43,7 +43,7 @@ public static class ReportEndpoints
                 status.Mode == LicenseMode.Trial, Program.AppVersion);
 
             ct.ThrowIfCancellationRequested();
-            var export = exports.Generate(context, format, source.Id, "Report.Exported", me.UserName(), ctx.ClientIp());
+            var export = exports.Generate(context, format, source.Id, "Report.Exported", me.UserName(), ctx.ClientIp(), me.IsInRole("Admin") ? "Admin" : "Viewer");
             ctx.Response.Headers["X-Content-SHA256"] = export.Sha256;
             return Results.File(export.Bytes, export.ContentType, export.FileName);
         }).RequireAuthorization().RequireWritable();

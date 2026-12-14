@@ -1,3 +1,4 @@
+using PlantReport.Server.Reports;
 using System.Security.Claims;
 using PlantReport.Licensing;
 using PlantReport.Server.Audit;
@@ -79,6 +80,16 @@ public static class AdminEndpoints
             audit.Write(me.UserName(), "Audit.Verified", result.Valid ? $"Audit chain verified ({result.Checked} events)." : $"Audit chain BROKEN at event {result.FirstBrokenId}.", ctx.ClientIp());
             return Results.Ok(result);
         }).RequireAdmin();
+
+        app.MapGet("/api/settings/pdf-layout", (SettingsStore settings) => Results.Ok(PdfLayout.Load(settings)))
+            .RequireAdmin();
+        app.MapPut("/api/settings/pdf-layout", (PdfLayout layout, SettingsStore settings, AuditTrail audit, ClaimsPrincipal me, HttpContext ctx) =>
+        {
+            if (!layout.TryValidate(out var error)) return EndpointHelpers.Problem(400, error);
+            layout.Save(settings);
+            audit.Write(me.UserName(), "Settings.PdfLayoutChanged", "Updated the site's PDF layout.", ctx.ClientIp());
+            return Results.NoContent();
+        }).RequireAdmin().RequireWritable();
 
         // Site settings
         app.MapGet("/api/settings/site", (SettingsStore settings) =>
