@@ -32,7 +32,7 @@ public sealed record LivePlan(string Sql, PreviewColumn[] Columns, bool HasKey)
 
 // One shared, serialized polling cycle per source and selection. Long-poll requests
 // recheck authorization on every frame. No timer or SQL work between subscribers.
-public sealed class LiveMonitor(SchemaExplorer explorer, ISqlConnectionFactory connections, TimeProvider clock)
+public sealed class LiveMonitor(SchemaExplorer explorer, ISqlConnectionFactory connections, TimeProvider clock, ReportingScope? scope = null)
 {
     private sealed class Feed
     {
@@ -51,6 +51,7 @@ public sealed class LiveMonitor(SchemaExplorer explorer, ISqlConnectionFactory c
 
     public async Task<LiveFrame> NextAsync(ExplorerConnection source, LiveRequest request, CancellationToken ct)
     {
+        (scope ?? ReportingScope.Development).RequireObject(source.DataSource, request.Database, request.Schema, request.Table);
         if (request.Values is not { Length: > 0 and <= 24 } || request.Seconds is not (1 or 2 or 5 or 10 or 30 or 60)
             || request.Values.Append(request.Database).Append(request.Schema).Append(request.Table).Append(request.Timestamp)
                 .Any(n => string.IsNullOrWhiteSpace(n) || n.Length > 128))

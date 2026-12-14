@@ -14,6 +14,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -45,6 +47,8 @@ jobs:
     runs-on: ${{ vars.PLANTREPORT_WINDOWS_RELEASE_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -59,10 +63,10 @@ jobs:
           PLANTREPORT_SIGNING_THUMBPRINT: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.PLANTREPORT_SIGNING_THUMBPRINT || '' }}
         run: |
           $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.1.0' }
-          ./scripts/build-release.ps1 -Version $version
+          ./scripts/build-release.ps1 -Version $version -RequireSigned
       - uses: actions/upload-artifact@v4
         with:
-          name: PlantReport-Setup
+          name: PlantReport-Setup-candidate
           if-no-files-found: error
           path: |
             artifacts/PlantReport-Setup-*.exe
@@ -75,10 +79,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: PlantReport-Setup
+          name: PlantReport-Setup-candidate
           path: artifacts
       - name: Check clean install, repair and uninstall
         shell: pwsh
+        env:
+          PLANTREPORT_SIGNING_THUMBPRINT: ${{ secrets.PLANTREPORT_SIGNING_THUMBPRINT }}
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          ./scripts/test-installer.ps1 -Installer "./artifacts/PlantReport-Setup-$version.exe" -DisposableMachine
+          ./scripts/test-installer.ps1 -Installer "./artifacts/PlantReport-Setup-$version.exe" -DisposableMachine -RequireSigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlantReport-Setup-verified
+          if-no-files-found: error
+          path: |
+            artifacts/PlantReport-Setup-*.exe
+            artifacts/PlantReport-Setup-*.exe.sha256

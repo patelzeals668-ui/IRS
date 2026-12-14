@@ -9,7 +9,7 @@ using static PlantReport.Server.Source.SqlIdentifier;
 
 namespace PlantReport.Server.History;
 
-public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory factory)
+public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory factory, ReportingScope? scope = null)
 {
     public async Task<Profile> Describe(ExplorerConnection source, SourceSelection s, string owner, CancellationToken ct)
     {
@@ -61,6 +61,7 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
 
     public async Task<string?> ReadLatest(ExplorerConnection connection, Profile p, CancellationToken ct)
     {
+        scope?.RequireObject(connection.DataSource,p.Source.Database,p.Source.Schema,p.Source.Table);
         await using var db=await factory.OpenAsync(connection,p.Source.Database,ct);
         await using var cmd=new SqlCommand(LatestQuery(p),db) { CommandTimeout=5 };
         await using var reader=await cmd.ExecuteReaderAsync(ct);
@@ -85,9 +86,10 @@ public sealed class HistoryReader(SchemaExplorer explorer, ISqlConnectionFactory
 
     public async Task<(List<string> Rows,long? Last)> Read(ExplorerConnection connection, Profile p, long? last, CancellationToken ct)
     {
+        scope?.RequireObject(connection.DataSource,p.Source.Database,p.Source.Schema,p.Source.Table);
         await using var db = await factory.OpenAsync(connection,p.Source.Database,ct);
         await using var cmd = new SqlCommand(Query(p,last.HasValue),db) { CommandTimeout=5 };
-        cmd.Parameters.Add("@limit",System.Data.SqlDbType.Int).Value = p.Cursor == null ? 100 : 500;
+        cmd.Parameters.Add("@limit",System.Data.SqlDbType.Int).Value = p.Cursor == null ? CaptureIntegrity.WindowSize : CaptureIntegrity.CursorBatchSize;
         if (last.HasValue) cmd.Parameters.Add("@last",System.Data.SqlDbType.BigInt).Value = last.Value;
         var rows = new List<string>();
         var cursor = Array.FindIndex(p.Fields, f => f.Name == p.Cursor);

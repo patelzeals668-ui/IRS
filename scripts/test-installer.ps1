@@ -3,16 +3,31 @@ param(
     [Parameter(Mandatory)]
     [string]$Installer,
     [Parameter(Mandatory)]
-    [switch]$DisposableMachine
+    [switch]$DisposableMachine,
+    [switch]$RequireSigned,
+    [string]$RecoveryDirectory,
+    [switch]$AfterReboot
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $DisposableMachine) { throw 'Use a clean, disposable Windows machine.' }
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
+if ($AfterReboot -and -not $RecoveryDirectory) { throw '-AfterReboot requires -RecoveryDirectory.' }
+$thumbprint = $env:PLANTREPORT_SIGNING_THUMBPRINT
+function Assert-Signed([string]$Path) {
+    if ($thumbprint -notmatch '^[0-9A-Fa-f]{40}$') { throw 'Set the trusted release certificate thumbprint before testing.' }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint -or
+        -not $signature.TimeStamperCertificate) { throw "Invalid release signature or timestamp on $Path." }
+}
+
 $checksum = "$Installer.sha256"
-if (Test-Path -LiteralPath $checksum) {
+if ($RequireSigned -and -not (Test-Path -LiteralPath $checksum -PathType Leaf)) { throw 'Signed release validation requires the SHA-256 sidecar.' }
+$installerHash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash
+if ($RequireSigned) { Assert-Signed $Installer }
+if (Test-Path -LiteralPath $checksum -PathType Leaf) {
     $expectedHash = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+', 2)[0]
-    if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ne $expectedHash) {
+    if ($expectedHash -notmatch '^[0-9A-Fa-f]{64}$' -or $installerHash -ne $expectedHash) {
         throw 'The installer checksum does not match.'
     }
 }
@@ -25,10 +40,10 @@ $desktopShortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirecto
 $database = Join-Path $dataRoot 'plantreport.db'
 $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\PlantReport'
 
-if ((Get-Service PlantReport -ErrorAction SilentlyContinue) -or (Test-Path $dataRoot) -or (Test-Path $installRoot)) {
+if (-not $AfterReboot -and ((Get-Service PlantReport -ErrorAction SilentlyContinue) -or (Test-Path $dataRoot) -or (Test-Path $installRoot))) {
     throw 'Use a clean, disposable Windows machine with no existing PlantReport service, installation, or data.'
 }
-if (Get-NetTCPConnection -LocalPort 5080 -State Listen -ErrorAction SilentlyContinue) {
+if (-not $AfterReboot -and (Get-NetTCPConnection -LocalPort 5080 -State Listen -ErrorAction SilentlyContinue)) {
     throw 'The installer smoke test requires port 5080 to be free.'
 }
 
@@ -61,6 +76,10 @@ function Assert-Installed {
     foreach ($path in @($launcher, $shortcut, $desktopShortcut, $database, (Join-Path $installRoot 'wwwroot/index.html'))) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path." }
     }
+    if ($RequireSigned) {
+        Assert-Signed $launcher
+        Assert-Signed (Join-Path $installRoot 'PlantReport.Server.exe')
+    }
     $shell = New-Object -ComObject WScript.Shell
     foreach ($link in @($shortcut, $desktopShortcut)) {
         if ($shell.CreateShortcut($link).TargetPath -ne $launcher) { throw "Wrong target for $link." }
@@ -74,7 +93,25 @@ $handler.AllowAutoRedirect = $false
 $client = [Net.Http.HttpClient]::new($handler)
 $client.Timeout = [TimeSpan]::FromSeconds(5)
 
+if ($RecoveryDirectory) {
+    . (Join-Path $PSScriptRoot 'verify-recovery.ps1')
+    $recoveryPath = [IO.Path]::GetFullPath($RecoveryDirectory)
+    Assert-RecoveryLocation $recoveryPath $dataRoot $installRoot
+    if (-not $AfterReboot) {
+        if (Test-Path -LiteralPath $recoveryPath) { throw 'Use a new directory for the recovery checkpoint.' }
+        New-Item -ItemType Directory -Path $recoveryPath | Out-Null
+    }
+    $securePassword = Read-Host 'Enter a test-only password (reuse it after reboot; never use a real password)' -AsSecureString
+    $testPassword = [PSCredential]::new('installer-verification', $securePassword).GetNetworkCredential().Password
+} else {
+    $testPassword = "Synthetic!$([Guid]::NewGuid().ToString('N'))"
+}
+
 try {
+    if ($AfterReboot) {
+        Test-RebootAndRestore
+        return
+    }
     Invoke-Setup $Installer 'clean'
     Assert-Installed
     Write-Host 'Clean installation, shortcuts, service identity and loopback readiness verified.'
@@ -83,7 +120,7 @@ try {
     $setup = @{
         userName = 'installer-verification'
         displayName = 'Installer verification'
-        password = "Synthetic!$([Guid]::NewGuid().ToString('N'))"
+        password = $testPassword
         siteName = 'Installer verification site'
     } | ConvertTo-Json -Compress
     $body = [Net.Http.StringContent]::new($setup, [Text.Encoding]::UTF8, 'application/json')
@@ -102,6 +139,12 @@ try {
         throw 'Repair did not preserve the machine code and the authenticated account.'
     }
     Write-Host 'In-place repair preserved the application data, user session and machine code.'
+
+    if ($RecoveryDirectory) {
+        New-RecoveryCheckpoint $before $token
+        Write-Host 'Checkpoint saved. Reboot the disposable VM, then repeat with -AfterReboot and the same test-only password.'
+        return
+    }
 
     Invoke-Setup $uninstaller 'uninstall'
     if ((Get-Service PlantReport -ErrorAction SilentlyContinue) -or (Test-Path $launcher) -or

@@ -84,12 +84,14 @@ public sealed class Collector(Archive archive, HistoryReader reader, ExplorerCon
                     // Read the current source independently from archive backfill.
                     var payload = await reader.ReadLatest(source,p,ct);
                     ct.ThrowIfCancellationRequested();
+                    CaptureIntegrity.VerifyCheckpoint(p,state.LastId,payload);
                     snapshots[p.Id] = new(DateTimeOffset.UtcNow.ToString("O"),payload);
                     var batch = await reader.Read(source,p,state.LastId,ct);
                     ct.ThrowIfCancellationRequested();
+                    var message = CaptureIntegrity.PollMessage(p,state,batch.Rows);
                     archive.Commit(p,state,batch.Rows,batch.Last,DateTimeOffset.UtcNow);
                     failures = 0;
-                    statuses[p.Id] = new(p.Id, batch.Rows.Count == 500 ? "Catching up" : "Connected",started.ElapsedMilliseconds,false);
+                    statuses[p.Id] = new(p.Id, message,started.ElapsedMilliseconds,false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                 catch (Exception ex)

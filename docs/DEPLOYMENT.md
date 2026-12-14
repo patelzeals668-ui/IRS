@@ -16,17 +16,13 @@ New installs bind to loopback on TCP 5080. If the previous deployment used the o
 
 For an intentional LAN deployment, an administrator can configure an additional specific LAN endpoint or an HTTPS reverse proxy. Preserve IPv4 loopback port 5080 for the desktop client. For example, set `Urls` in the service’s `appsettings.json` to `http://localhost:5080;http://192.0.2.10:5080`, substituting the host’s private address. Restart the service and scope any firewall rule to authorized networks. Use HTTPS for remote sign-ins. The installer adds no inbound rules. PlantReport users authenticated through WebView2 and users in an external browser have separate browser profiles.
 
-The SQL connection runs under the existing backend execution identity:
-
-```sql
-CREATE LOGIN [NT SERVICE\PlantReport] FROM WINDOWS;
--- For each machine database:
-USE [CHTQ007];
-CREATE USER [NT SERVICE\PlantReport] FOR LOGIN [NT SERVICE\PlantReport];
-ALTER ROLE db_datareader ADD MEMBER [NT SERVICE\PlantReport];
-```
-
-For remote SQL Server, grant the domain computer account access if the service authenticates as `DOMAIN\SERVER$`, or use a read-only SQL login. The connection test warns about write rights. Admins manage users and configuration, and Viewers can preview and export reports within the current license.
+Use a dedicated SQL identity with `SELECT` grants only on approved machine
+tables or reporting views. Do not use broad `db_datareader` membership or
+grant access to user, credential, or password-reset tables. Have the site DBA
+verify both permitted reporting queries and denied reads against unrelated
+tables. Local Windows authentication can use `NT SERVICE\PlantReport`;
+remote Windows authentication may use the domain computer account. See
+[Production SQL scope](production-sql-scope.md) for deployment restrictions.
 
 ## Storage and backup
 
@@ -71,4 +67,9 @@ dotnet test backend/PlantReport.sln
 
 The release script stages the frontend separately, builds and tests the solution, publishes self-contained win-x64 outputs, verifies the Microsoft prerequisite signature, compiles setup, and writes the installer and SHA-256 file under `artifacts`. Use `-InnoCompiler` for a nonstandard ISCC path or `-WebView2Installer` to supply a previously downloaded, Microsoft-signed x64 Evergreen Standalone Installer. Neither customer Node.js nor the .NET SDK is required. The vendor license tool is built with the solution and excluded from the installer.
 
-For Authenticode, set `PLANTREPORT_SIGNING_THUMBPRINT` and make the signing certificate and private key accessible in the release runner’s current-user certificate store. Set `PLANTREPORT_SIGNTOOL` if the Windows SDK’s SignTool is outside the standard locations. For tagged GitHub builds, set the thumbprint in repository secrets. A trusted release runner with access to the key can be selected with `PLANTREPORT_WINDOWS_RELEASE_RUNNER`. The script verifies each PlantReport signature before generating the checksum.
+For Authenticode, set `PLANTREPORT_SIGNING_THUMBPRINT` and make the signing certificate and private key accessible in the release runner’s current-user certificate store. Set `PLANTREPORT_SIGNTOOL` if the Windows SDK’s SignTool is outside the standard locations. For tagged GitHub builds, set the thumbprint in repository secrets. A trusted release runner with access to the key can be selected with `PLANTREPORT_WINDOWS_RELEASE_RUNNER`. The script verifies each PlantReport signature and its timestamp before
+moving the finished installer into the artifact folder. Use
+`-RequireSigned` for every commercial build; tagged CI builds already require
+it and emit a verified artifact only after the signed installer smoke test.
+See the [commercial pilot runbook](COMMERCIAL-PILOT.md) for the clean Windows
+reboot, cold restore and site acceptance checks.

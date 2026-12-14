@@ -42,6 +42,12 @@ public sealed class Archive(AppPaths paths)
                         """);
                     if (!db.Query<string>("SELECT name FROM pragma_table_info('Profiles')").Contains("Epoch"))
                         db.Execute("ALTER TABLE Profiles ADD COLUMN Epoch INTEGER NOT NULL DEFAULT 0");
+                    if (!db.Query<string>("SELECT name FROM pragma_table_info('Samples')").Contains("MachineTicks"))
+                        db.Execute("ALTER TABLE Samples ADD COLUMN MachineTicks INTEGER");
+                    db.Execute("""
+                        CREATE INDEX IF NOT EXISTS SampleMachine ON Samples(Profile,MachineTicks,Id);
+                        CREATE INDEX IF NOT EXISTS SamplePendingMachine ON Samples(Profile,Id) WHERE MachineTicks IS NULL;
+                        """);
                     ready = true;
                 }
             }
@@ -118,6 +124,60 @@ public sealed class Archive(AppPaths paths)
         return rows;
     }
 
+    private void IndexLegacyMachineTimes(Profile profile, CancellationToken cancellationToken)
+    {
+        var column = MachineClock.Column(profile);
+        for (var batch = 0; batch < 20; batch++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var db = Open();
+            var indexed = new List<(long Id,long Ticks)>();
+            long bytes = 0;
+            foreach (var row in db.Query<Sample>("""
+                SELECT Id,Observed,Payload FROM Samples
+                WHERE Profile=@id AND MachineTicks IS NULL ORDER BY Id LIMIT 500
+                """, new { id = profile.Id },buffered:false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                indexed.Add((row.Id,MachineClock.IndexPayload(row.Payload,column)));
+                bytes += System.Text.Encoding.UTF8.GetByteCount(row.Payload);
+                if (bytes >= 16*1024*1024) break;
+            }
+            if (indexed.Count == 0) return;
+            using var tx = db.BeginTransaction();
+            db.Execute("UPDATE Samples SET MachineTicks=@Ticks WHERE Id=@Id AND MachineTicks IS NULL", indexed.Select(r=>new { r.Id,r.Ticks }), tx);
+            tx.Commit();
+        }
+        using var check = Open();
+        if (check.ExecuteScalar<int>("SELECT EXISTS(SELECT 1 FROM Samples WHERE Profile=@id AND MachineTicks IS NULL)",
+                new { id = profile.Id }) != 0)
+            throw new PlantReport.Server.Explorer.ExplorerException(409,
+                "Older machine timestamps are still being indexed (up to 10,000 per request). Try Preview again, or use Archived time for now. No partial Machine time report was returned.");
+    }
+
+    public (List<Sample> Rows,long Invalid) ExportMachineRange(Profile profile, DateTime from,
+        DateTime to, int limit, bool preview, CancellationToken cancellationToken = default)
+    {
+        IndexLegacyMachineTimes(profile, cancellationToken);
+        using var db = Open();
+        var rows = new List<Sample>();
+        long bytes = 0;
+        foreach (var row in db.Query<Sample>("""
+            SELECT Id,Observed,Payload FROM Samples
+            WHERE Profile=@id AND MachineTicks>=@start AND MachineTicks<@end
+            ORDER BY MachineTicks,Id LIMIT @take
+            """, new { id = profile.Id, start = from.Ticks, end = to.Ticks, take = preview ? limit : limit+1 }, buffered:false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bytes += System.Text.Encoding.UTF8.GetByteCount(row.Payload);
+            if (rows.Count >= limit || bytes > 16*1024*1024)
+                throw new PlantReport.Server.Explorer.ExplorerException(400,"Too many archived records for one export. Select a shorter period.");
+            rows.Add(row);
+        }
+        var invalid = db.ExecuteScalar<long>("SELECT COUNT(*) FROM Samples WHERE Profile=@id AND MachineTicks=-1", new { id = profile.Id });
+        return (rows, invalid);
+    }
+
     // Without an ordered identity, compare multisets, preserving multiple identical rows in the same window.
     public static IEnumerable<string> NewRows(IEnumerable<string> previous, IEnumerable<string> current)
     {
@@ -142,8 +202,10 @@ public sealed class Archive(AppPaths paths)
             """, new { p.Id, cursor, window = p.Cursor == null ? JsonSerializer.Serialize(rows) : "[]", time,
                 changed = added.Count > 0, prior = previous.LastPoll, epoch = previous.Epoch }, tx);
         if (updated != 1) return;
+        var machineColumn = MachineClock.Column(p);
         foreach (var payload in added)
-            db.Execute("INSERT INTO Samples(Profile,Observed,Payload) VALUES(@Id,@time,@payload)", new { p.Id, time, payload }, tx);
+            db.Execute("INSERT INTO Samples(Profile,Observed,Payload,MachineTicks) VALUES(@Id,@time,@payload,@ticks)",
+                new { p.Id, time, payload, ticks = MachineClock.IndexPayload(payload, machineColumn) }, tx);
         tx.Commit();
     }
 }
