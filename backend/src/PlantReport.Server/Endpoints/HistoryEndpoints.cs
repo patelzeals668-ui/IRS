@@ -55,6 +55,14 @@ public static class HistoryEndpoints
             return Results.Ok(new { plans, activeIds, statuses, capacity = Archive.MaxActive,
                 active, status = active is null ? null : collector.StatusFor(active) });
         });
+        group.MapPost("/{id}/preview", (string id, ArchiveExportRequest req, Archive archive,
+            ExplorerConnectionStore store, ClaimsPrincipal me) =>
+        {
+            var p = archive.List().Find(x=>x.Id==id);
+            if (p==null || (!me.IsInRole(Roles.Admin) && !store.List(me.UserName()).Any(c=>c.Id==p.Source.Connection)))
+                return Results.NotFound();
+            return Results.Ok(ArchiveReport.Build(archive,p,req with { Format = "xlsx" },preview:true));
+        });
         group.MapPost("/{id}/export", (string id, ArchiveExportRequest req, Archive archive, ExplorerConnectionStore store,
             ClaimsPrincipal me, SettingsStore settings, LicenseService license, ReportExportService exports, HttpContext ctx, CancellationToken ct) =>
         {
