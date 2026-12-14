@@ -447,6 +447,19 @@ export default function ExplorerPage() {
             />
           </div><div className="explorer-results">
           {table && <Card withBorder padding="sm"><Stack gap="xs">
+            <Group justify="space-between"><Text fw={600} size="sm">Machine monitoring</Text>
+              {active ? <Button size="xs" onClick={()=>navigate('/dashboard?source='+encodeURIComponent(active.id))}>Open dashboard</Button> :
+                user.role==='Admin'&&!license?.readOnly&&<Button size="xs" disabled={!timestamp||busy||history.isLoading||!!history.error} loading={startCollection.isPending} onClick={()=>startCollection.mutate()}>Start collection</Button>}
+            </Group>
+            {!active && times.length>1 && !timestamp && !columns.isLoading && <Text size="sm" c="dimmed">Choose the source timestamp below to enable Start collection.</Text>}
+            {history.error && <Text size="xs" c="red">{history.error.message}</Text>}
+            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&!existing&&<Select label="Recording time column (one-time setup)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')} searchable/>}
+            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&existing&&!times.includes(existing.source.timestamp)&&<Select label="Recording time column (schema changed)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')}/>}
+            {!times.length&&!columns.isLoading&&<Text size="xs" c="dimmed">This table has no supported recording time column. Preview and export are still available.</Text>}
+            {timestamp&&<Text size="xs" c="dimmed">{active?'Recording in background':'Full source history, independent of preview filters'}</Text>}
+            <Button variant="subtle" size="xs" disabled={busy} onClick={()=>navigate('/reports?'+new URLSearchParams({connection:connection.id,database:database!,table:tableKey(table)}).toString())}>Open report layouts for this source</Button>
+          </Stack></Card>}
+          {table && <Card withBorder padding="sm"><Stack gap="xs">
             <Group justify="space-between"><div><Text fw={600}>{tableKey(table)}</Text><Text size="xs" c="dimmed">{selected.length} of {columns.data?.length ?? 0} columns selected</Text></div>
               <Button variant="default" size="xs" onClick={()=>setShowColumns(v=>!v)}>{showColumns?'Hide columns':'Choose columns'}</Button></Group>
             {showColumns && <ColumnPicker
@@ -509,19 +522,6 @@ export default function ExplorerPage() {
           {runPreview.error && <Alert color="red" title="Preview failed">{runPreview.error.message}</Alert>}
           {runPreview.isPending && !visiblePreview && <Skeleton h={240} />}
           {visiblePreview && <PreviewTable preview={visiblePreview} />}
-          {table && <Card withBorder padding="sm"><Stack gap="xs">
-            <Group justify="space-between"><Text fw={600} size="sm">Monitoring</Text>
-              {active ? <Button size="xs" onClick={()=>navigate('/dashboard?source='+encodeURIComponent(active.id))}>Open dashboard</Button> :
-                user.role==='Admin'&&!license?.readOnly&&<Button size="xs" disabled={!timestamp||busy||history.isLoading||!!history.error} loading={startCollection.isPending} onClick={()=>startCollection.mutate()}>Start collection</Button>}
-            </Group>
-            {history.error && <Text size="xs" c="red">{history.error.message}</Text>}
-            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&!existing&&<Select label="Recording time column (one-time setup)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')} searchable/>}
-            {!active&&user.role==='Admin'&&!license?.readOnly&&times.length>1&&existing&&!times.includes(existing.source.timestamp)&&<Select label="Recording time column (schema changed)" data={times} value={timestamp||null} onChange={v=>setStamp(v||'')}/>}
-            {!times.length&&!columns.isLoading&&<Text size="xs" c="dimmed">This table has no supported recording time column. Preview and export are still available.</Text>}
-            {timestamp&&<Text size="xs" c="dimmed">{active?'Recording in background':'Full source history, independent of preview filters'}</Text>}
-            <Button variant="subtle" size="xs" disabled={busy} onClick={()=>navigate('/reports?'+new URLSearchParams({connection:connection.id,database:database!,table:tableKey(table)}).toString())}>Open report layouts for this source</Button>
-          </Stack></Card>}
-
           {!table && <Card withBorder padding="xl"><Text c="dimmed">Choose a database and table to view records.</Text></Card>}
           </div></div>
         </>

@@ -19,52 +19,42 @@ const show = (v:unknown) => v == null ? '—' : String(v).replace(/^(\d{4}-\d\d-
 const local = (s?:string|null) => s ? new Date(s).toLocaleString() : 'Pending'
 const label = (p:Plan) => [p.source.database,p.source.schema + '.' + p.source.table,p.host].join(' / ')
 
-function Trend({rows,column,time}:{rows:Row[];column:number;time:number}) {
-  const points = rows.map(r=>({x:Date.parse(String(r.values[time])),y:r.values[column]==null?NaN:Number(r.values[column])}))
-    .filter(p=>Number.isFinite(p.x)).sort((a,b)=>a.x-b.x)
+const displayValue = (n:number) => new Intl.NumberFormat(undefined,{maximumSignificantDigits:5}).format(n)
+const clockLabel = (n:number) => new Date(n).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})
+
+function Trend({rows,column,time,name}:{rows:Row[];column:number;time:number;name:string}) {
+  const points = rows.map(r=>{
+    const value=r.values[column]
+    return {x:Date.parse(String(r.values[time])),y:typeof value==='number'||(typeof value==='string'&&value.trim()!=='')?Number(value):NaN}
+  }).filter(p=>Number.isFinite(p.x)).sort((a,b)=>a.x-b.x)
   const valid = points.filter(p=>Number.isFinite(p.y))
-  if (!valid.length) return <Text size="sm" c="dimmed">No timed readings</Text>
+  if (!valid.length) return <Text size="sm" c="dimmed">No numeric readings with a valid source time yet.</Text>
   const lo = Math.min(...valid.map(p=>p.y)), hi = Math.max(...valid.map(p=>p.y))
   const first = points[0].x, end = points[points.length-1].x
-  const x = (v:number) => first===end ? 150 : 5+290*(v-first)/(end-first)
-  const y = (v:number) => hi===lo ? 40 : 72-64*(v-lo)/(hi-lo)
+  const x = (v:number) => first===end ? 235 : 64+342*(v-first)/(end-first)
+  const y = (v:number) => hi===lo ? 63 : 108-90*(v-lo)/(hi-lo)
+  const levels = hi===lo ? [hi] : [lo,(lo+hi)/2,hi]
+  const stamps = first===end ? [first] : end-first>30000 ? [first,(first+end)/2,end] : [first,end]
   const line = points.map((p,i)=>{
     if (!Number.isFinite(p.y)) return ''
-    const previous = i && Number.isFinite(points[i-1].y) ? points[i-1].x : -Infinity
+    const previous = i>0 && Number.isFinite(points[i-1].y) ? points[i-1].x : -Infinity
     const command = p.x-previous>2500?'M':'L'
     return command+x(p.x)+' '+y(p.y)
   }).join(' ')
   return <>
-    <svg viewBox="0 0 300 80" role="img" aria-label={'Minimum '+lo+', maximum '+hi}>
-      <path d="M5 8H295 M5 40H295 M5 72H295" stroke="#dee6ef" strokeDasharray="4 3"/>
-      <path d={line} fill="none" stroke="currentColor" strokeWidth="2"/>
-      {valid.map((p,i)=><circle key={i} cx={x(p.x)} cy={y(p.y)} r="1.8" fill="currentColor"><title>{new Date(p.x).toLocaleString()} · {p.y}</title></circle>)}
+    <svg viewBox="0 0 430 142" role="img" aria-label={name+' readings by source time'}
+      style={{display:'block',width:'100%',height:'auto'}}>
+      <path d="M64 18V108H406" fill="none" stroke="#8a98a8"/>
+      {levels.map(v=><g key={v}>
+        <path d={`M64 ${y(v)}H406`} stroke="#dee6ef" strokeDasharray="4 3"/>
+        <text x="57" y={y(v)+3} fontSize="11" textAnchor="end" fill="#46586c">{displayValue(v)}</text>
+      </g>)}
+      {stamps.map((stamp,i)=><text key={i} x={x(stamp)} y="130" fontSize="11" textAnchor={stamps.length===1?'middle':i===0?'start':i===stamps.length-1?'end':'middle'} fill="#46586c">{clockLabel(stamp)}</text>)}
+      <path d={line} fill="none" stroke="#1864ab" strokeWidth="2"/>
+      {valid.map((p,i)=><circle key={i} cx={x(p.x)} cy={y(p.y)} r="2" fill="#1864ab"><title>{new Date(p.x).toLocaleString()} · {p.y}</title></circle>)}
     </svg>
-    <div className="scale"><span>{new Date(first).toLocaleTimeString()}</span><span>{new Date(end).toLocaleTimeString()}</span></div>
-    <div className="scale"><span>Min {lo}</span><span>Max {hi}</span></div>
+    <div className="scale"><span>{new Date(first).toLocaleDateString()} · Source time</span><span>{valid.length} readings shown</span></div>
   </>
-}
-
-function EventCounts({rows,time}:{rows:Row[];time:number}) {
-  const buckets = new Map<number,number>()
-  for (const row of rows) {
-    const stamp = Date.parse(String(row.values[time]))
-    if (!Number.isFinite(stamp)) continue
-    const hour = Math.floor(stamp/3600000)*3600000
-    buckets.set(hour,(buckets.get(hour)??0)+1)
-  }
-  const values = [...buckets].sort((a,b)=>a[0]-b[0]).slice(-12)
-  if (!values.length) return <Alert color="blue">No archived events with a valid source time yet. Event counts appear after dated events are collected.</Alert>
-  const max = Math.max(...values.map(([,n])=>n))
-  return <Card withBorder>
-    <Text fw={600}>Events per hour</Text>
-    <Text size="xs" c="dimmed">Latest loaded records, grouped by source time. Not a count of the full archive.</Text>
-    <svg viewBox="0 0 360 70" role="img" aria-label="Event counts for up to 12 loaded source hours" style={{maxWidth:480,width:'100%'}}>
-      {values.map(([hour,count],i)=>{const height=52*count/max;return <rect key={hour} x={i*30+4} y={60-height} width="22" height={height} fill="#1864ab">
-        <title>{new Date(hour).toLocaleString()} · {count} events</title>
-      </rect>})}
-    </svg>
-  </Card>
 }
 
 function ArchiveExport({plan,fields}:{plan:Plan;fields:string[]}) {
@@ -113,7 +103,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
   const [fields,setFields] = useState<string[]>(()=>{
     try {
       const saved:unknown = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null')
-      if (Array.isArray(saved) && saved.every((name):name is string=>typeof name==='string'&&plan.fields.some(f=>f.name===name)))
+      if (Array.isArray(saved) && saved.length>0 && saved.every((name):name is string=>typeof name==='string'&&plan.fields.some(f=>f.name===name)))
         return [...new Set(saved)].slice(0,64)
     } catch { /* Use defaults if the browser cannot read preferences. */ }
     const defaults = eventTable ? suggested.slice(0,5) : suggested.filter(f=>f.kind==='number'||f.kind==='bool').slice(0,11)
@@ -156,7 +146,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     </Card>
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
     {!plan.cursor && <Alert color="yellow">Window mode · latest 100 source rows per read. Without an increasing identity key, identical replacements or bursts can be missed.</Alert>}
-    <MultiSelect label="Show and export these columns" searchable data={plan.fields.map(f=>f.name)} value={selected}
+    <MultiSelect label="Show and export these columns" placeholder="Choose columns to display and export" searchable data={plan.fields.map(f=>f.name)} value={selected}
       maxValues={64} onChange={chooseFields}/>
     <SegmentedControl value={view} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'}]}/>
     {view==='history' && <Group justify="space-between">
@@ -167,18 +157,18 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
         <Button variant="light" disabled={!before} onClick={()=>setPages([])}>Latest</Button>
       </Group>
     </Group>}
-    {view==='live' && eventTable && <EventCounts rows={rows} time={time}/>}
+    {view==='live' && eventTable && <Alert color="blue">Event log · each row is an alarm or audit event. This is not a continuous machine reading.</Alert>}
     {view==='live' && !eventTable && (parameters.length===0 ? <Alert color="blue">Select columns above to display their readings.</Alert> :
     <div className="sensor-grid">
       {parameters.map(({f,i})=><article key={f.name}>
         <div className="scale"><strong>{f.name}</strong><span>{f.type}</span></div>
         <div className="reading">{show(currentValues?.[i])}</div>
-        {f.kind==='number' && f.name!==plan.cursor && <Trend rows={rows} time={time} column={i}/>}
+        {f.kind==='number' && f.name!==plan.cursor && <Trend rows={rows} time={time} column={i} name={f.name}/>}
       </article>)}
     </div>)}
     {view==='live'&&!eventTable&&<Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>}
-    <ArchiveExport plan={plan} fields={selected}/>
     {(view==='history'||(view==='live'&&eventTable)) && <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:selected.map(name=>show(r.values[plan.fields.findIndex(f=>f.name===name)])) }))} columns={selected} />}
+    <ArchiveExport plan={plan} fields={selected}/>
   </>
 }
 
