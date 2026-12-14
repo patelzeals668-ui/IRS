@@ -8,7 +8,7 @@ public interface ISqlConnectionFactory
     Task<SqlConnection> OpenAsync(ExplorerConnection source, string? database, CancellationToken ct);
 }
 
-public sealed class SqlConnectionFactory : ISqlConnectionFactory
+public sealed class SqlConnectionFactory(ReportingScope? scope = null) : ISqlConnectionFactory
 {
     public static string Build(ExplorerConnection source, string? database = null) =>
         new SqlConnectionStringBuilder
@@ -28,7 +28,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
     public async Task<SqlConnection> OpenAsync(ExplorerConnection source, string? database, CancellationToken ct)
     {
-        var connection = new SqlConnection(Build(source, database));
+        var connection = new SqlConnection(Build(source, (scope ?? ReportingScope.Development).InitialDatabase(source, database)));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try

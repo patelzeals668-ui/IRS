@@ -23,8 +23,8 @@ public static class ExplorerEndpoints
             return Results.Ok(new { keyId = envelope.KeyId, publicKey = envelope.PublicKey, modulus, exponent, nonce = envelope.IssueNonce(me.UserName()) });
         });
 
-        group.MapGet("/connections", (ExplorerConnectionStore store, ClaimsPrincipal me) =>
-            Results.Ok(store.List(me.UserName()).Select(c => ExplorerConnectionDto.From(c, me.UserName()))));
+        group.MapGet("/connections", (ExplorerConnectionStore store, ClaimsPrincipal me, ReportingScope scope) =>
+            Results.Ok(store.List(me.UserName()).Where(scope.AllowsConnection).Select(c => ExplorerConnectionDto.From(c, me.UserName()))));
 
         group.MapPut("/connections/{id}/default", (string id, ExplorerConnectionStore store, ClaimsPrincipal me) =>
             store.SetDefault(me.UserName(), id) ? Results.NoContent() : Results.NotFound());
@@ -39,8 +39,10 @@ public static class ExplorerEndpoints
         }).RequireAdmin().RequireWritable();
 
         group.MapMethods("/connections/{id?}", ["POST", "PUT"], async (string? id, ExplorerConnectRequest req, ExplorerConnectionStore store, CredentialEnvelope envelope,
-            SchemaExplorer explorer, AuditTrail audit, TimeProvider time, ClaimsPrincipal me, HttpContext ctx, CancellationToken ct) =>
+            SchemaExplorer explorer, AuditTrail audit, TimeProvider time, ReportingScope scope, ClaimsPrincipal me, HttpContext ctx, CancellationToken ct) =>
         {
+            if (scope.Enforced && !me.IsInRole(Roles.Admin))
+                return Results.Forbid();
             var owner = me.UserName();
             if (HttpMethods.IsPut(ctx.Request.Method) != (id is not null))
                 return Results.NotFound();
@@ -97,6 +99,7 @@ public static class ExplorerEndpoints
                 LastUsedUtc = now,
             };
 
+            scope.InitialDatabase(connection, null);
             ServerInfo info;
             try
             {

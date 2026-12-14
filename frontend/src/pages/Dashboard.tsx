@@ -57,25 +57,43 @@ function Trend({rows,column,time,name}:{rows:Row[];column:number;time:number;nam
   </>
 }
 
-function ArchiveExport({plan,fields}:{plan:Plan;fields:string[]}) {
+function ArchiveExport({plan,fields,latestTime}:{plan:Plan;fields:string[];latestTime:unknown}) {
   const {license} = useSession()
   const dateInput = (d:Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+  const [clock,setClock] = useState('machine')
   const [from,setFrom] = useState(()=>dateInput(new Date(Date.now()-86400000)))
   const [to,setTo] = useState(()=>dateInput(new Date(Date.now()+60000)))
-  const start = Date.parse(from), end = Date.parse(to)
+  // A Z suffix here is only for validating calendar values and duration. Never send a converted value for a machine-clock filter.
+  const start = Date.parse(clock==='machine'?from+'Z':from), end = Date.parse(clock==='machine'?to+'Z':to)
   const valid = Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=31*86400000&&fields.length>0
-  const range = () => ({from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields})
-  const previewKey = JSON.stringify([plan.id,from,to,fields])
-  const preview = useMutation({mutationFn:async ()=>({key:previewKey, result:await api.post<{columns:{title:string}[];rows:unknown[][]}>(root+'/'+plan.id+'/preview',{...range(),format:'xlsx'})})})
+    && (clock==='machine' ? new Date(start).toISOString().slice(0,16)===from && new Date(end).toISOString().slice(0,16)===to
+                          : dateInput(new Date(start))===from && dateInput(new Date(end))===to)
+  const range = () => clock==='machine' ? {clock,machineFrom:from+':00',machineTo:to+':00',columns:fields}
+    : {clock,from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields}
+  const suggestedEnd = typeof latestTime==='string' ? Date.parse(latestTime.slice(0,19)+'Z') : NaN
+  const useLatest = () => {
+    const until = Math.floor(suggestedEnd/60000)*60000+60000
+    setFrom(new Date(until-24*60*60000).toISOString().slice(0,16))
+    setTo(new Date(until).toISOString().slice(0,16))
+  }
+  const previewKey = JSON.stringify([plan.id,clock,from,to,fields])
+  const preview = useMutation({mutationFn:async ()=>({key:previewKey, result:await api.post<{columns:{title:string}[];rows:unknown[][];invalidMachineTimestampsInArchive?:number|null}>(root+'/'+plan.id+'/preview',{...range(),format:'xlsx'})})})
   const visible = preview.data?.key===previewKey ? preview.data.result : null
   const exportRows = useMutation({mutationFn:(format:'pdf'|'xlsx')=>download(root+'/'+plan.id+'/export',{
     format,...range()})})
   return <Card withBorder><Stack gap="sm">
     <Text fw={600}>Report for this machine</Text>
-    <Text size="sm" c="dimmed">Reports use the local archive even if SQL Server is offline. Filter by when PlantReport recorded the rows (local time shown here, UTC in the report). Source timestamps remain original. End time is exclusive.</Text>
+    <Group>
+      <SegmentedControl aria-label="Report time basis" data={[{label:'Machine time',value:'machine'},{label:'Archived time',value:'archive'}]} value={clock}
+        onChange={value=>{setClock(value);preview.reset();exportRows.reset()}}/>
+      {clock==='machine' && Number.isFinite(suggestedEnd) && <Button variant="subtle" size="xs" onClick={useLatest}>Use last machine day</Button>}
+    </Group>
+    <Text size="sm" c="dimmed">Reports read saved records even if SQL Server is offline. {clock==='machine'
+      ? 'Use the date and time displayed by the machine. The original clock is not converted.'
+      : 'Filter by when PlantReport stored the rows. Input uses your local time; exports show archived UTC.'} End time is exclusive.</Text>
     <SimpleGrid cols={{base:1,sm:2}}>
-      <TextInput type="datetime-local" label="Archived from" value={from} onChange={e=>setFrom(e.currentTarget.value)}/>
-      <TextInput type="datetime-local" label="Archived until" value={to} onChange={e=>setTo(e.currentTarget.value)}/>
+      <TextInput type="datetime-local" label={clock==='machine'?'Machine from':'Archived from'} value={from} onChange={e=>setFrom(e.currentTarget.value)}/>
+      <TextInput type="datetime-local" label={clock==='machine'?'Machine until':'Archived until'} value={to} onChange={e=>setTo(e.currentTarget.value)}/>
     </SimpleGrid>
     <Group>
       <Button variant="light" disabled={!valid||preview.isPending} onClick={()=>preview.mutate()}>Preview</Button>
@@ -84,6 +102,7 @@ function ArchiveExport({plan,fields}:{plan:Plan;fields:string[]}) {
     </Group>
     <Text size="xs" c="dimmed">Maximum 31 days per request; PDF up to 12 source columns and Excel up to 64. Large exports require a smaller period.</Text>
     {preview.error && <Alert color="red">{preview.error.message}</Alert>}
+    {visible?.invalidMachineTimestampsInArchive ? <Alert color="yellow">{visible.invalidMachineTimestampsInArchive} rows in this archive lack a valid machine timestamp. Use Archived time to include those rows.</Alert> : null}
     {visible && (visible.rows.length ? <>
       <Text size="xs" c="dimmed">First {visible.rows.length} matching archived rows</Text>
       <ArchiveGrid key={previewKey} rows={visible.rows.map((values,i)=>({id:i,observed:local(String(values[0])),values:values.slice(1).map(show)}))} columns={visible.columns.slice(1).map(c=>c.title)} />
@@ -168,7 +187,7 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     </div>)}
     {view==='live'&&!eventTable&&<Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>}
     {(view==='history'||(view==='live'&&eventTable)) && <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:selected.map(name=>show(r.values[plan.fields.findIndex(f=>f.name===name)])) }))} columns={selected} />}
-    <ArchiveExport plan={plan} fields={selected}/>
+    <ArchiveExport plan={plan} fields={selected} latestTime={currentValues?.[time]}/>
   </>
 }
 

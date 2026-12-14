@@ -13,8 +13,9 @@ namespace PlantReport.Server.Explorer;
 /// Only SELECT statements built from catalog-validated identifiers are executed, with ApplicationIntent=ReadOnly,
 /// inside a transaction that is always rolled back.
 /// </summary>
-public sealed class SchemaExplorer(ISqlConnectionFactory connections)
+public sealed class SchemaExplorer(ISqlConnectionFactory connections, ReportingScope? reporting = null)
 {
+    private readonly ReportingScope scope = reporting ?? ReportingScope.Development;
     public const int PreviewRows = 100;
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
     private const int CommandTimeoutSeconds = 30;
@@ -55,15 +56,17 @@ public sealed class SchemaExplorer(ISqlConnectionFactory connections)
     public async Task<IReadOnlyList<DatabaseEntry>> ListDatabasesAsync(ExplorerConnection c, CancellationToken ct)
     {
         await using var conn = await OpenAsync(c, ct);
-        return await Guard(() => QueryDatabasesAsync(conn, ct));
+        return await Guard(async () => (await QueryDatabasesAsync(conn, ct))
+            .Where(d => scope.AllowsDatabase(c.DataSource, d.Name)).ToList());
     }
 
     public async Task<IReadOnlyList<TableEntry>> ListTablesAsync(ExplorerConnection c, string database, CancellationToken ct)
     {
+        scope.RequireDatabase(c.DataSource, database);
         await using var conn = await OpenAsync(c, ct);
         return await Guard(async () =>
         {
-            var db = await UseDatabaseAsync(conn, database, ct);
+            var db = await UseDatabaseAsync(conn, c.DataSource, database, ct);
             var tables = await conn.GetSchemaAsync("Tables", [db, null, null, null], ct);
 
             var rowCounts = (await conn.QueryAsync<(string Schema, string Name, long Rows)>(Cmd("""
@@ -87,6 +90,7 @@ public sealed class SchemaExplorer(ISqlConnectionFactory connections)
                         rowCounts.TryGetValue(key, out var rows) ? rows : null,
                         columnCounts.GetValueOrDefault(key));
                 })
+                .Where(t => scope.AllowsObject(c.DataSource, db, t.Schema, t.Name))
                 .OrderBy(t => t.Schema, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         });
@@ -94,10 +98,11 @@ public sealed class SchemaExplorer(ISqlConnectionFactory connections)
 
     public async Task<IReadOnlyList<ColumnEntry>> ListColumnsAsync(ExplorerConnection c, string database, string schema, string table, CancellationToken ct)
     {
+        scope.RequireObject(c.DataSource, database, schema, table);
         await using var conn = await OpenAsync(c, ct);
         return await Guard(async () =>
         {
-            var db = await UseDatabaseAsync(conn, database, ct);
+            var db = await UseDatabaseAsync(conn, c.DataSource, database, ct);
             return await ReadColumnsAsync(conn, db, schema, table, ct);
         });
     }
@@ -105,13 +110,14 @@ public sealed class SchemaExplorer(ISqlConnectionFactory connections)
     /// <summary>Fetches at most <paramref name="limit"/> rows of the selected columns.</summary>
     public async Task<PreviewResult> FetchAsync(ExplorerConnection c, DataSelection selection, int limit, bool exactCount, CancellationToken ct)
     {
+        scope.RequireObject(c.DataSource, selection.Database, selection.Schema, selection.Table);
         if (selection.Columns is not { Count: > 0 })
             throw new ExplorerException(400, "Select at least one column.");
         var sw = Stopwatch.StartNew();
         await using var conn = await OpenAsync(c, ct);
         return await Guard(async () =>
         {
-            var db = await UseDatabaseAsync(conn, selection.Database, ct);
+            var db = await UseDatabaseAsync(conn, c.DataSource, selection.Database, ct);
             var catalog = await ReadColumnsAsync(conn, db, selection.Schema, selection.Table, ct);
             var byName = catalog.ToDictionary(x => x.Name, StringComparer.Ordinal);
             var selected = selection.Columns.Distinct(StringComparer.Ordinal)
@@ -184,10 +190,11 @@ public sealed class SchemaExplorer(ISqlConnectionFactory connections)
             """, ct: ct))).ToList();
 
     /// <summary>Validates the database against sys.databases and switches the connection to it.</summary>
-    private static async Task<string> UseDatabaseAsync(SqlConnection conn, string database, CancellationToken ct)
+    private async Task<string> UseDatabaseAsync(SqlConnection conn, string server, string database, CancellationToken ct)
     {
         var match = (await QueryDatabasesAsync(conn, ct))
-            .FirstOrDefault(d => d.Accessible && d.Name.Equals(database, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(d => d.Accessible && scope.AllowsDatabase(server, d.Name) &&
+                d.Name.Equals(database, scope.Enforced ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
             ?? throw new ExplorerException(404, $"Database '{database}' was not found or is not accessible.");
         await conn.ChangeDatabaseAsync(match.Name, ct);
         return match.Name;

@@ -55,6 +55,8 @@ public partial class Program
         services.AddSingleton<UserStore>();
         services.AddSingleton<AuditTrail>();
         services.AddSingleton<SourceSettingsStore>();
+        services.AddSingleton(ReportingScope.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment()
+            && !WindowsServiceHelpers.IsWindowsService()));
         services.AddSingleton<ISqlConnectionFactory, SqlConnectionFactory>();
         services.AddSingleton<SourceCatalog>();
         services.AddSingleton<ReportService>();

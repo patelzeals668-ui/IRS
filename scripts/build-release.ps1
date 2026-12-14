@@ -5,7 +5,8 @@ param(
     [string]$InnoCompiler,
     [string]$WebView2Installer,
     [ValidateSet('x64','x86')]
-    [string]$Architecture = 'x64'
+    [string]$Architecture = 'x64',
+    [switch]$RequireSigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,17 @@ $artifacts = Join-Path $root 'artifacts'
 $solution = Join-Path $root 'backend/PlantReport.sln'
 $stage = Join-Path $artifacts ("publish/" + [Guid]::NewGuid().ToString('N'))
 $suffix = if ($Architecture -eq 'x86') { '-x86' } else { '' }
-$installer = Join-Path $artifacts "PlantReport-Setup-$Version$suffix.exe"
+$installerName = "PlantReport-Setup-$Version$suffix.exe"
+$installer = Join-Path $artifacts $installerName
+$setupOutput = Join-Path $stage 'Setup'
+$stagedInstaller = Join-Path $setupOutput $installerName
+$thumbprint = $env:PLANTREPORT_SIGNING_THUMBPRINT
+if ($RequireSigned -and -not $thumbprint) {
+    throw 'Commercial release requires PLANTREPORT_SIGNING_THUMBPRINT and access to the signing key.'
+}
+if ($thumbprint -and $thumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+    throw 'Invalid Authenticode certificate thumbprint.'
+}
 if ($Architecture -eq 'x86' -and -not $WebView2Installer) {
     throw 'For the x86 compatibility candidate, pass the official Microsoft x86 Evergreen Standalone Installer via -WebView2Installer.'
 }
@@ -105,9 +116,7 @@ if ($prerequisiteSignature.Status -ne 'Valid' -or
     throw 'The WebView2 standalone installer must have a valid Microsoft Authenticode signature.'
 }
 
-$thumbprint = $env:PLANTREPORT_SIGNING_THUMBPRINT
 if ($thumbprint) {
-    if ($thumbprint -notmatch '^[0-9A-Fa-f]{40}$') { throw 'Invalid Authenticode certificate thumbprint.' }
     $signTool = $env:PLANTREPORT_SIGNTOOL
     if (-not $signTool) {
         $command = Get-Command signtool.exe -ErrorAction SilentlyContinue
@@ -126,7 +135,7 @@ function Sign-ReleaseFile([string]$Path) {
     Invoke-ReleaseTool $signTool @('sign', '/sha1', $thumbprint, '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', $Path)
     Invoke-ReleaseTool $signTool @('verify', '/pa', '/v', $Path)
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint) {
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint -or -not $signature.TimeStamperCertificate) {
         throw "Authenticode verification failed for $Path."
     }
 }
@@ -136,16 +145,18 @@ if ($thumbprint) {
     Sign-ReleaseFile (Join-Path $stage 'Desktop/PlantReport.exe')
 }
 
-Invoke-ReleaseTool $InnoCompiler @("/DAppVersion=$Version", "/DSourceDir=$stage",
+New-Item -ItemType Directory -Path $setupOutput | Out-Null
+Invoke-ReleaseTool $InnoCompiler @("/O$setupOutput", "/DAppVersion=$Version", "/DSourceDir=$stage",
     "/DWebView2Installer=$WebView2Installer", "/DAppArchitecture=$Architecture", (Join-Path $root 'installer/PlantReport.iss'))
-if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Inno Setup did not produce $installer." }
+if (-not (Test-Path -LiteralPath $stagedInstaller -PathType Leaf)) { throw "Inno Setup did not produce $stagedInstaller." }
 
 if ($thumbprint) {
-    Sign-ReleaseFile $installer
+    Sign-ReleaseFile $stagedInstaller
 } else {
     Write-Host 'PlantReport binaries and setup are unsigned.'
 }
 
+Move-Item -LiteralPath $stagedInstaller -Destination $installer -Force
 $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path -Leaf $installer)" | Set-Content -LiteralPath "$installer.sha256" -Encoding ASCII
 Write-Host "Installer $installer"

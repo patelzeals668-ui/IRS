@@ -36,7 +36,10 @@ public sealed record ReportResult(
     long Total,
     int Page,
     int PageSize,
-    ReportSummary? Summary);
+    ReportSummary? Summary)
+{
+    public long? InvalidMachineTimestampsInArchive { get; init; }
+}
 
 public sealed record ExportContext(
     ReportRequest Request,
