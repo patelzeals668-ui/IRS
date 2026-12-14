@@ -45,37 +45,85 @@ function Trend({rows,column,time}:{rows:Row[];column:number;time:number}) {
   </>
 }
 
-function ArchiveExport({plan}:{plan:Plan}) {
+function EventCounts({rows,time}:{rows:Row[];time:number}) {
+  const buckets = new Map<number,number>()
+  for (const row of rows) {
+    const stamp = Date.parse(String(row.values[time]))
+    if (!Number.isFinite(stamp)) continue
+    const hour = Math.floor(stamp/3600000)*3600000
+    buckets.set(hour,(buckets.get(hour)??0)+1)
+  }
+  const values = [...buckets].sort((a,b)=>a[0]-b[0]).slice(-12)
+  if (!values.length) return null
+  const max = Math.max(...values.map(([,n])=>n))
+  return <Card withBorder>
+    <Text fw={600}>Events per hour</Text>
+    <Text size="xs" c="dimmed">Latest loaded records, grouped by source time. Not a count of the full archive.</Text>
+    <svg viewBox="0 0 360 70" role="img" aria-label="Event counts for up to 12 loaded source hours" style={{maxWidth:480,width:'100%'}}>
+      {values.map(([hour,count],i)=>{const height=52*count/max;return <rect key={hour} x={i*30+4} y={60-height} width="22" height={height} fill="#1864ab">
+        <title>{new Date(hour).toLocaleString()} · {count} events</title>
+      </rect>})}
+    </svg>
+  </Card>
+}
+
+function ArchiveExport({plan,fields}:{plan:Plan;fields:string[]}) {
   const {license} = useSession()
   const dateInput = (d:Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
   const [from,setFrom] = useState(()=>dateInput(new Date(Date.now()-86400000)))
   const [to,setTo] = useState(()=>dateInput(new Date(Date.now()+60000)))
-  const [fields,setFields] = useState(()=>[plan.source.timestamp,...plan.fields.filter(f=>f.kind==='number'&&f.name!==plan.cursor&&f.name!==plan.source.timestamp).map(f=>f.name)].slice(0,6))
   const start = Date.parse(from), end = Date.parse(to)
   const valid = Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=31*86400000&&fields.length>0
+  const range = () => ({from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields})
+  const previewKey = JSON.stringify([plan.id,from,to,fields])
+  const preview = useMutation({mutationFn:async ()=>({key:previewKey, result:await api.post<{columns:{title:string}[];rows:unknown[][]}>(root+'/'+plan.id+'/preview',{...range(),format:'xlsx'})})})
+  const visible = preview.data?.key===previewKey ? preview.data.result : null
   const exportRows = useMutation({mutationFn:(format:'pdf'|'xlsx')=>download(root+'/'+plan.id+'/export',{
-    format,from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields})})
+    format,...range()})})
   return <Card withBorder><Stack gap="sm">
-    <Text fw={600}>Export saved machine records</Text>
+    <Text fw={600}>Report for this machine</Text>
     <Text size="sm" c="dimmed">Reports use the local archive even if SQL Server is offline. Filter by when PlantReport recorded the rows (local time shown here, UTC in the report). Source timestamps remain original. End time is exclusive.</Text>
     <SimpleGrid cols={{base:1,sm:2}}>
       <TextInput type="datetime-local" label="Archived from" value={from} onChange={e=>setFrom(e.currentTarget.value)}/>
       <TextInput type="datetime-local" label="Archived until" value={to} onChange={e=>setTo(e.currentTarget.value)}/>
     </SimpleGrid>
-    <MultiSelect label="Source columns" searchable data={plan.fields.map(f=>f.name)} value={fields} onChange={setFields} maxValues={64}/>
     <Group>
-      <Button disabled={!valid||fields.length>6||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('pdf')}>PDF</Button>
+      <Button variant="light" disabled={!valid||preview.isPending} onClick={()=>preview.mutate()}>Preview</Button>
+      <Button disabled={!valid||fields.length>12||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('pdf')}>PDF</Button>
       <Button variant="outline" disabled={!valid||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('xlsx')}>Excel</Button>
     </Group>
-    <Text size="xs" c="dimmed">Maximum 31 days per request; PDF up to 6 source columns and Excel up to 64. Large exports require a smaller period.</Text>
+    <Text size="xs" c="dimmed">Maximum 31 days per request; PDF up to 12 source columns and Excel up to 64. Large exports require a smaller period.</Text>
+    {preview.error && <Alert color="red">{preview.error.message}</Alert>}
+    {visible && (visible.rows.length ? <>
+      <Text size="xs" c="dimmed">First {visible.rows.length} matching archived rows</Text>
+      <ArchiveGrid key={previewKey} rows={visible.rows.map((values,i)=>({id:i,observed:local(String(values[0])),values:values.slice(1).map(show)}))} columns={visible.columns.slice(1).map(c=>c.title)} />
+    </> : <Text size="sm">No archived rows in this period.</Text>)}
     {exportRows.error && <Alert color="red">{exportRows.error.message}</Alert>}
     {exportRows.data && <Text size="sm" c="teal">{exportRows.data}</Text>}
   </Stack></Card>
 }
 
 function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|null|undefined}) {
+  const {user} = useSession()
+  const preferenceKey = 'plantreport.operator.columns:'+encodeURIComponent(user.userName)+':'+plan.id
   const [pages,setPages] = useState<number[]>([])
   const [view,setView] = useState('live')
+  const eventTable = /alarm|audit|event/i.test(plan.source.table)
+  const suggested = plan.fields.filter(f=>f.name!==plan.cursor&&f.name!==plan.source.timestamp&&!/^(id|recordid|rowid|sequence|index)$/i.test(f.name))
+  const [fields,setFields] = useState<string[]>(()=>{
+    try {
+      const saved:unknown = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null')
+      if (Array.isArray(saved) && saved.every((name):name is string=>typeof name==='string'&&plan.fields.some(f=>f.name===name)))
+        return [...new Set(saved)].slice(0,64)
+    } catch { /* Use defaults if the browser cannot read preferences. */ }
+    const defaults = eventTable ? suggested.slice(0,5) : suggested.filter(f=>f.kind==='number'||f.kind==='bool').slice(0,11)
+    return [...new Set([plan.source.timestamp,...defaults.map(f=>f.name)])]
+  })
+  const chooseFields = (names:string[])=>{
+    setFields(names)
+    try { localStorage.setItem(preferenceKey,JSON.stringify(names)) } catch { /* Selection still works in this session. */ }
+  }
+  const selected = fields.filter(field=>plan.fields.some(f=>f.name===field))
   const before = pages.at(-1)
   const history = useQuery({queryKey:['history',plan.id,before],staleTime:0,
     queryFn:()=>api.get<History>(root+'/'+plan.id+(before?'?before='+before:'')),refetchInterval:active&&!before?1000:false,gcTime:0})
@@ -83,9 +131,10 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
   const current = rows[0]
   const live = active&&!before ? history.data?.live : null
   const currentValues = live ? live.values : current?.values
-  const eventTable = /alarm|audit|event/i.test(plan.source.table)
-  const parameters = plan.fields.map((f,i)=>({f,i})).filter(({f})=>
-    (f.kind==='number'||f.kind==='bool') && f.name!==plan.cursor && !/^(id|recordid|rowid|sequence|index)$/i.test(f.name))
+  const parameters = selected.filter(name=>name!==plan.source.timestamp).map(name=>{
+    const i=plan.fields.findIndex(f=>f.name===name)
+    return {f:plan.fields[i],i}
+  })
   const time = plan.fields.findIndex(f=>f.name===plan.source.timestamp)
   const age = (s?:string|null)=>s ? history.dataUpdatedAt-Date.parse(s) : Infinity
   const stale = active && (age(history.data?.lastPoll)>5000 || age(live?.readUtc)>5000)
@@ -107,7 +156,9 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
     </Card>
     {history.error && <Alert color="red">History unavailable. Displayed values may be stale. {history.error.message}</Alert>}
     {!plan.cursor && <Alert color="yellow">Window mode · latest 100 source rows per read. Without an increasing identity key, identical replacements or bursts can be missed.</Alert>}
-    <SegmentedControl value={view} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'},{value:'export',label:'Export'}]}/>
+    <MultiSelect label="Show and export these columns" searchable data={plan.fields.map(f=>f.name)} value={selected}
+      maxValues={64} onChange={chooseFields}/>
+    <SegmentedControl value={view} onChange={v=>{setView(v);if(v==='live')setPages([])}} data={[{value:'live',label:eventTable?'Events':'Live values'},{value:'history',label:'History'}]}/>
     {view==='history' && <Group justify="space-between">
       <Text fw={600}>Historical records · {rows.length} loaded</Text>
       <Group gap="xs">
@@ -116,8 +167,8 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
         <Button variant="light" disabled={!before} onClick={()=>setPages([])}>Latest</Button>
       </Group>
     </Group>}
-    {view==='live' && (eventTable ? <Alert color="blue">Event table · use the recorded event list below. Event data is not a continuous process signal.</Alert> :
-      parameters.length===0 ? <Alert color="blue">No numeric or Boolean process parameters detected. All original fields remain available in the record list.</Alert> :
+    {view==='live' && eventTable && <EventCounts rows={rows} time={time}/>}
+    {view==='live' && !eventTable && (parameters.length===0 ? <Alert color="blue">Select columns above to display their readings.</Alert> :
     <div className="sensor-grid">
       {parameters.map(({f,i})=><article key={f.name}>
         <div className="scale"><strong>{f.name}</strong><span>{f.type}</span></div>
@@ -126,8 +177,8 @@ function Readings({plan,active,status}:{plan:Plan;active:boolean;status:Status|n
       </article>)}
     </div>)}
     {view==='live'&&!eventTable&&<Text size="xs" c="dimmed">Automatic parameter suggestions use SQL types and names; confirm engineering meaning and units at commissioning. Charts use archived source times, which may lag the live snapshot during backfill. Gaps longer than 2.5 seconds are left open. A read every second does not create missing source records.</Text>}
-    {view==='export' && <ArchiveExport plan={plan}/>}
-    {(view==='history'||(view==='live'&&eventTable)) && <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:r.values.map(show) }))} columns={plan.fields.map(f=>f.name)} />}
+    <ArchiveExport plan={plan} fields={selected}/>
+    {(view==='history'||(view==='live'&&eventTable)) && <ArchiveGrid key={before??0} rows={rows.map(r=>({ id:r.id, observed:local(r.observed), values:selected.map(name=>show(r.values[plan.fields.findIndex(f=>f.name===name)])) }))} columns={selected} />}
   </>
 }
 

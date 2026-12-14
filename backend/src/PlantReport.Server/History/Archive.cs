@@ -99,7 +99,7 @@ public sealed class Archive(AppPaths paths)
 
     // Range is the local collector's UTC observation time, not inferred PLC timezone.
     // Refuse oversized exports instead of silently discarding data.
-    public List<Sample> ExportRange(string id, DateTimeOffset from, DateTimeOffset to, int limit)
+    public List<Sample> ExportRange(string id, DateTimeOffset from, DateTimeOffset to, int limit, bool preview = false)
     {
         using var db = Open();
         var rows = new List<Sample>();
@@ -108,7 +108,7 @@ public sealed class Archive(AppPaths paths)
             SELECT Id,Observed,Payload FROM Samples
             WHERE Profile=@id AND Observed>=@start AND Observed<@end
             ORDER BY Observed,Id LIMIT @take
-            """, new { id, start=from.ToUniversalTime().ToString("O"), end=to.ToUniversalTime().ToString("O"), take=limit+1 }, buffered:false))
+            """, new { id, start=from.ToUniversalTime().ToString("O"), end=to.ToUniversalTime().ToString("O"), take=preview?limit:limit+1 }, buffered:false))
         {
             bytes += System.Text.Encoding.UTF8.GetByteCount(row.Payload);
             if (rows.Count >= limit || bytes > 16*1024*1024)

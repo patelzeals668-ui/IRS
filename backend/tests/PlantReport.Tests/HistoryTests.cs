@@ -1,4 +1,5 @@
 using PlantReport.Server.History;
+using PlantReport.Server.Reports;
 using PlantReport.Server.Auth;
 
 namespace PlantReport.Tests;
@@ -163,6 +164,37 @@ public class HistoryTests
         Assert.Equal("123456789012345.123",row[2]);
         Assert.Empty(ArchiveReport.Build(db,plan,new("xlsx",T.AddSeconds(1),T.AddSeconds(2),["Reading"])).Rows);
         Assert.Throws<PlantReport.Server.Explorer.ExplorerException>(()=>ArchiveReport.Build(db,plan,new("pdf",T.AddSeconds(-1),T.AddSeconds(1),["Missing"])));
+    }
+
+    [Fact]
+    public void OperatorPreviewUsesExportColumnsAndRangeAndLimitsOnlyPreview()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var names = Enumerable.Range(1,9).Select(i=>$"BARREL_{i}").ToArray();
+        var plan = Plan with { Fields=[new Field("LogTime","datetime","datetime"),
+            ..names.Select(n=>new Field(n,"float","number"))] };
+        db.SetActive(plan);
+        string Payload(int n) => System.Text.Json.JsonSerializer.Serialize(new object[] { "2024-03-20T09:16:28.733",
+            n, n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8 });
+        db.Commit(plan,db.State("a"),Enumerable.Range(1,60).Select(Payload).ToList(),null,T);
+        db.Commit(plan,db.State("a"),[Payload(999)],null,T.AddMinutes(1));
+        var request = new ArchiveExportRequest("xlsx",T,T.AddMinutes(1),["LogTime",..names]);
+        var preview = ArchiveReport.Build(db,plan,request,preview:true);
+        var excel = ArchiveReport.Build(db,plan,request);
+        var pdf = ArchiveReport.Build(db,plan,request with { Format = "pdf" });
+        Assert.Equal(50,preview.Rows.Count);
+        Assert.Equal(60,excel.Rows.Count);
+        Assert.Equal(60,pdf.Rows.Count);
+        Assert.Equal(excel.Columns.Select(c=>c.Name),preview.Columns.Select(c=>c.Name));
+        Assert.Equal(excel.Rows[49],preview.Rows[49]);
+        Assert.Equal("BARREL_9",pdf.Columns.Last().Title);
+        Assert.Equal(68L,pdf.Rows.Last().Last());
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        var context = new ExportContext(new ReportRequest { Database = pdf.Database, Kind = ReportKind.DataLog },
+            pdf, "Fixture", "Operator", T.UtcDateTime, false, "1.0");
+        var rendered = PdfExporter.Render(context);
+        Assert.Equal("%PDF-", System.Text.Encoding.ASCII.GetString(rendered.AsSpan(0,5)));
     }
 
     [Fact]
