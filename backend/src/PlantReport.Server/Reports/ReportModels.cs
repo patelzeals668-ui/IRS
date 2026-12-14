@@ -45,7 +45,9 @@ public sealed record ExportContext(
     string GeneratedBy,
     DateTime GeneratedAt,
     bool Trial,
-    string AppVersion)
+    string AppVersion,
+    string? WindowsDesktopOperator = null,
+    string WindowsServiceAccount = "NT SERVICE\\PlantReport")
 {
     public bool Truncated => Result.Total > Result.Rows.Count;
     public string? FilterDescription { get; init; }

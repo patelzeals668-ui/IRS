@@ -8,10 +8,24 @@ public sealed record PdfLayout(
     string CompanyTitle = "", string HeaderText = "", string FooterText = "",
     string HeaderAlignment = "left", string FooterAlignment = "left",
     string LogoAlignment = "left", string? LogoPng = null,
+    // Per-section field selection (new format)
+    bool HeaderShowCompanyTitle = true, bool HeaderShowReportTitle = true,
+    bool HeaderShowPrintedAt = true, bool HeaderShowPrintedBy = true,
+    bool HeaderShowRole = false, bool HeaderShowReportType = false,
+    bool HeaderShowPageNumbers = true,
+    bool HeaderShowWindowsDesktopOperator = false,
+    bool HeaderShowWindowsServiceAccount = false,
+    bool FooterShowCompanyTitle = false, bool FooterShowReportTitle = false,
+    bool FooterShowPrintedAt = false, bool FooterShowPrintedBy = false,
+    bool FooterShowRole = false, bool FooterShowReportType = false,
+    bool FooterShowPageNumbers = false,
+    bool FooterShowWindowsDesktopOperator = false,
+    bool FooterShowWindowsServiceAccount = false,
+    // Legacy compatibility: deserialized from old saved layouts, ignored when saving new ones
     bool ShowCompanyTitle = true, bool ShowReportTitle = true,
     bool ShowPrintedAt = true, bool ShowPrintedBy = true, bool ShowRole = false,
     bool ShowReportType = false, bool ShowPageNumbers = true,
-    string PrintDetailsPlacement = "header")
+    string? PrintDetailsPlacement = null)
 {
     public const int MaxLogoBytes = 160_000;
     private static bool Aligned(string s) => s is "left" or "center" or "right";
@@ -23,9 +37,8 @@ public sealed record PdfLayout(
         error = "";
         if (!Line(CompanyTitle, 80) || !Line(HeaderText, 120) || !Line(FooterText, 120))
             error = "Use one line per text field, up to 80 characters for company name and 120 for the header and footer.";
-        else if (!Aligned(HeaderAlignment) || !Aligned(FooterAlignment) || !Aligned(LogoAlignment) ||
-                 PrintDetailsPlacement is not ("header" or "footer"))
-            error = "Choose a supported placement.";
+        else if (!Aligned(HeaderAlignment) || !Aligned(FooterAlignment) || !Aligned(LogoAlignment))
+            error = "Choose a supported alignment.";
         else if (LogoPng is not null && ReadLogo() is null)
             error = "Choose a valid PNG logo, up to 160 KB and 1200 × 600 pixels.";
         return error.Length == 0;
@@ -49,10 +62,68 @@ public sealed record PdfLayout(
     }
 
     private const string Key = "report.pdf-layout";
+    private static readonly JsonSerializerOptions _jsonOpts = new() { PropertyNameCaseInsensitive = true };
+
     public static PdfLayout Load(SettingsStore store)
     {
-        try { return store.Get(Key) is { } text && JsonSerializer.Deserialize<PdfLayout>(text) is { } saved ? saved : new(); }
+        try
+        {
+            var text = store.Get(Key);
+            if (text is null) return new();
+            var saved = JsonSerializer.Deserialize<PdfLayout>(text, _jsonOpts);
+            if (saved is null) return new();
+            // Legacy layouts carry PrintDetailsPlacement; remap them to per-section fields.
+            if (saved.PrintDetailsPlacement is not null)
+            {
+                var legacy = JsonSerializer.Deserialize<LegacyPdfLayout>(text, _jsonOpts);
+                if (legacy is null) return saved;
+                bool toFooter = string.Equals(legacy.PrintDetailsPlacement, "footer", StringComparison.OrdinalIgnoreCase);
+                return saved with
+                {
+                    HeaderShowCompanyTitle = toFooter ? false : legacy.ShowCompanyTitle,
+                    HeaderShowReportTitle = toFooter ? false : legacy.ShowReportTitle,
+                    HeaderShowPrintedAt = toFooter ? false : legacy.ShowPrintedAt,
+                    HeaderShowPrintedBy = toFooter ? false : legacy.ShowPrintedBy,
+                    HeaderShowRole = toFooter ? false : legacy.ShowRole,
+                    HeaderShowReportType = toFooter ? false : legacy.ShowReportType,
+                    HeaderShowPageNumbers = toFooter ? false : legacy.ShowPageNumbers,
+                    HeaderShowWindowsDesktopOperator = false,
+                    HeaderShowWindowsServiceAccount = false,
+                    FooterShowCompanyTitle = toFooter ? legacy.ShowCompanyTitle : false,
+                    FooterShowReportTitle = toFooter ? legacy.ShowReportTitle : false,
+                    FooterShowPrintedAt = toFooter ? legacy.ShowPrintedAt : false,
+                    FooterShowPrintedBy = toFooter ? legacy.ShowPrintedBy : false,
+                    FooterShowRole = toFooter ? legacy.ShowRole : false,
+                    FooterShowReportType = toFooter ? legacy.ShowReportType : false,
+                    FooterShowPageNumbers = toFooter ? legacy.ShowPageNumbers : false,
+                    FooterShowWindowsDesktopOperator = false,
+                    FooterShowWindowsServiceAccount = false,
+                    PrintDetailsPlacement = null,
+                };
+            }
+            return saved;
+        }
         catch (JsonException) { return new(); }
     }
+
+    private sealed class LegacyPdfLayout
+    {
+        public string CompanyTitle { get; set; } = "";
+        public string HeaderText { get; set; } = "";
+        public string FooterText { get; set; } = "";
+        public string HeaderAlignment { get; set; } = "left";
+        public string FooterAlignment { get; set; } = "left";
+        public string LogoAlignment { get; set; } = "left";
+        public string? LogoPng { get; set; }
+        public bool ShowCompanyTitle { get; set; } = true;
+        public bool ShowReportTitle { get; set; } = true;
+        public bool ShowPrintedAt { get; set; } = true;
+        public bool ShowPrintedBy { get; set; } = true;
+        public bool ShowRole { get; set; } = false;
+        public bool ShowReportType { get; set; } = false;
+        public bool ShowPageNumbers { get; set; } = true;
+        public string? PrintDetailsPlacement { get; set; }
+    }
+
     public void Save(SettingsStore store) => store.Set(Key, JsonSerializer.Serialize(this));
 }

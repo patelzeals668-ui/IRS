@@ -7,17 +7,36 @@ type Align = 'left' | 'center' | 'right'
 type PdfLayout = {
   companyTitle: string; headerText: string; footerText: string
   headerAlignment: Align; footerAlignment: Align; logoAlignment: Align; logoPng: string | null
-  showCompanyTitle: boolean; showReportTitle: boolean; showPrintedAt: boolean
-  showPrintedBy: boolean; showRole: boolean; showReportType: boolean; showPageNumbers: boolean
-  printDetailsPlacement: 'header' | 'footer'
+  headerShowCompanyTitle: boolean; headerShowReportTitle: boolean; headerShowPrintedAt: boolean
+  headerShowPrintedBy: boolean; headerShowRole: boolean; headerShowReportType: boolean; headerShowPageNumbers: boolean
+  headerShowWindowsDesktopOperator: boolean; headerShowWindowsServiceAccount: boolean
+  footerShowCompanyTitle: boolean; footerShowReportTitle: boolean; footerShowPrintedAt: boolean
+  footerShowPrintedBy: boolean; footerShowRole: boolean; footerShowReportType: boolean; footerShowPageNumbers: boolean
+  footerShowWindowsDesktopOperator: boolean; footerShowWindowsServiceAccount: boolean
 }
 const endpoint = '/api/settings/pdf-layout'
 const alignments = [{value:'left',label:'Left'}, {value:'center',label:'Center'}, {value:'right',label:'Right'}]
-const flags = [
-  ['showCompanyTitle','Company / site title'], ['showReportTitle','Report title'],
-  ['showPrintedAt','Print date and time'], ['showPrintedBy','Printed by'],
-  ['showRole','Signed-in role (Admin or Viewer)'], ['showReportType','Report type'],
-  ['showPageNumbers','Page number and total'],
+const detailFields = [
+  ['headerShowCompanyTitle','Company / site title'],
+  ['headerShowReportTitle','Report title'],
+  ['headerShowPrintedAt','Print date and time'],
+  ['headerShowPrintedBy','Printed by'],
+  ['headerShowRole','PlantReport role'],
+  ['headerShowReportType','Report type'],
+  ['headerShowPageNumbers','Page number and total'],
+  ['headerShowWindowsDesktopOperator','Windows desktop operator'],
+  ['headerShowWindowsServiceAccount','Windows backend/service account'],
+] as const
+const footerDetailFields = [
+  ['footerShowCompanyTitle','Company / site title'],
+  ['footerShowReportTitle','Report title'],
+  ['footerShowPrintedAt','Print date and time'],
+  ['footerShowPrintedBy','Printed by'],
+  ['footerShowRole','PlantReport role'],
+  ['footerShowReportType','Report type'],
+  ['footerShowPageNumbers','Page number and total'],
+  ['footerShowWindowsDesktopOperator','Windows desktop operator'],
+  ['footerShowWindowsServiceAccount','Windows backend/service account'],
 ] as const
 
 export default function PdfLayoutDrawer({ readOnly }: { readOnly: boolean }) {
@@ -81,10 +100,13 @@ export default function PdfLayoutDrawer({ readOnly }: { readOnly: boolean }) {
             <Select label="Header text alignment" data={alignments} value={draft.headerAlignment} allowDeselect={false} onChange={x=>x && set('headerAlignment',x as Align)} />
             <TextInput label="Footer text" maxLength={120} value={draft.footerText} onChange={e=>set('footerText',e.currentTarget.value)} />
             <Select label="Footer text alignment" data={alignments} value={draft.footerAlignment} allowDeselect={false} onChange={x=>x && set('footerAlignment',x as Align)} />
-            <Select label="Print details placement" data={[{value:'header',label:'Header'},{value:'footer',label:'Footer'}]} value={draft.printDetailsPlacement} allowDeselect={false} onChange={x=>x && set('printDetailsPlacement',x as PdfLayout['printDetailsPlacement'])} />
-            <Paper p="sm" withBorder><Stack gap="xs">
-              <Text fw={600} size="sm">Show on PDF</Text>
-              {flags.map(([key,label])=><Checkbox key={key} label={label} checked={draft[key]} onChange={e=>set(key,e.currentTarget.checked)} />)}
+            <Paper p="sm" withBorder><Stack gap="sm">
+              <Text fw={600} size="sm">Header print details</Text>
+              {detailFields.map(([key,label])=><Checkbox key={key} label={label} checked={draft[key]} onChange={e=>set(key,e.currentTarget.checked)} />)}
+            </Stack></Paper>
+            <Paper p="sm" withBorder><Stack gap="sm">
+              <Text fw={600} size="sm">Footer print details</Text>
+              {footerDetailFields.map(([key,label])=><Checkbox key={key} label={label} checked={draft[key]} onChange={e=>set(key,e.currentTarget.checked)} />)}
             </Stack></Paper>
             <Group justify="end">
               <Button variant="default" onClick={()=>setOpened(false)}>Cancel</Button>
