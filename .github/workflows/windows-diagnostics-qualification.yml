@@ -1,0 +1,25 @@
+name: Windows diagnostics installer smoke test
+on:
+  push:
+    branches: [test/windows-diagnostics-installer]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: choco install innosetup --no-progress -y
+      - name: Build unsigned internal test package
+        run: ./scripts/build-release.ps1 -Version 0.1.0
+      - name: Clean install, repair and uninstall
+        run: ./scripts/test-installer.ps1 -Installer ./artifacts/PlantReport-Setup-0.1.0.exe -DisposableMachine
