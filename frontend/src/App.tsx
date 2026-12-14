@@ -76,15 +76,15 @@ export default function App() {
     <SessionContext.Provider value={{ user: boot.user, license, siteName, refreshLicense, refreshSite, logout }}>
       <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<Navigate to="/reports" replace />} />
+          <Route path="/" element={<Navigate to={isAdmin ? "/reports" : "/dashboard"} replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/explorer" element={<ExplorerPage />} />
+          <Route path="/reports" element={isAdmin ? <ReportsPage /> : <Navigate to="/dashboard" replace />} />
+          <Route path="/explorer" element={isAdmin ? <ExplorerPage /> : <Navigate to="/dashboard" replace />} />
           <Route path="/license" element={<LicensePage />} />
           {isAdmin && <Route path="/users" element={<UsersPage />} />}
           {isAdmin && <Route path="/audit" element={<AuditPage />} />}
           {isAdmin && <Route path="/settings" element={<SettingsPage />} />}
-          <Route path="*" element={<Navigate to="/reports" replace />} />
+          <Route path="*" element={<Navigate to={isAdmin ? "/reports" : "/dashboard"} replace />} />
         </Route>
       </Routes>
     </SessionContext.Provider>

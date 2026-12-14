@@ -54,7 +54,7 @@ function EventCounts({rows,time}:{rows:Row[];time:number}) {
     buckets.set(hour,(buckets.get(hour)??0)+1)
   }
   const values = [...buckets].sort((a,b)=>a[0]-b[0]).slice(-12)
-  if (!values.length) return null
+  if (!values.length) return <Alert color="blue">No archived events with a valid source time yet. Event counts appear after dated events are collected.</Alert>
   const max = Math.max(...values.map(([,n])=>n))
   return <Card withBorder>
     <Text fw={600}>Events per hour</Text>
@@ -207,7 +207,7 @@ export default function Dashboard() {
     {data && plan && <>
       <Select label="Machine data source" searchable allowDeselect={false} value={plan.id} onChange={v=>{if(v)setParams({source:v})}}
         data={data.plans.map(p=>({value:p.id,label:(data.activeIds.includes(p.id)?'Recording · ':'Archived · ')+label(p)}))}/>
-      <Button variant="subtle" size="xs" onClick={()=>navigate('/explorer?'+new URLSearchParams({connection:plan.source.connection,database:plan.source.database,schema:plan.source.schema,table:plan.source.table}).toString())}>Open selected source in Data Explorer</Button>
+      {admin && <Button variant="subtle" size="xs" onClick={()=>navigate('/explorer?'+new URLSearchParams({connection:plan.source.connection,database:plan.source.database,schema:plan.source.schema,table:plan.source.table}).toString())}>Open selected source in Data Explorer</Button>}
       <Readings key={plan.id} plan={plan} active={data.activeIds.includes(plan.id)} status={data.statuses[plan.id]}/>
     </>}
   </Stack>

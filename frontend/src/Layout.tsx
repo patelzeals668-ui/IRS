@@ -17,12 +17,12 @@ import { useSession } from './session'
 
 const links = [
   { to: '/dashboard', label: 'Dashboard', icon: IconChartLine, admin: false },
-  { to: '/reports', label: 'Reports', icon: IconFileAnalytics, admin: false },
-  { to: '/explorer', label: 'Data Explorer', icon: IconDatabaseSearch, admin: false },
+  { to: '/reports', label: 'Reports', icon: IconFileAnalytics, admin: true },
+  { to: '/explorer', label: 'Data Explorer', icon: IconDatabaseSearch, admin: true },
   { to: '/users', label: 'Users', icon: IconUsers, admin: true },
   { to: '/audit', label: 'Audit trail', icon: IconListCheck, admin: true },
   { to: '/settings', label: 'Settings', icon: IconSettings, admin: true },
-  { to: '/license', label: 'License', icon: IconKey, admin: false },
+  { to: '/license', label: 'License', icon: IconKey, admin: true },
 ]
 
 export default function Layout() {
