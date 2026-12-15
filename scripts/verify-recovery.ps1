@@ -118,11 +118,12 @@ function New-RecoveryCheckpoint($System, [string]$Token) {
 }
 
 function Test-RebootAndRestore {
+    param([switch]$SameBootLab)
     $checkpoint = Get-Content -Raw -LiteralPath (Join-Path $recoveryPath 'checkpoint.json') | ConvertFrom-Json
     if ($checkpoint.InstallerSha256 -ne $installerHash -or $checkpoint.Computer -ne $env:COMPUTERNAME) {
         throw 'The checkpoint belongs to a different installer or machine.'
     }
-    if ($checkpoint.BootUtc -eq (Get-RecoveryBoot)) { throw 'Reboot the VM before running -AfterReboot.' }
+    if (-not $SameBootLab -and $checkpoint.BootUtc -eq (Get-RecoveryBoot)) { throw 'Reboot the VM before running -AfterReboot.' }
     # Do not manually start the service after boot: startup must be automatic.
     Wait-RecoveryReady
     $marker = Join-Path $dataRoot 'installer-smoke-test.txt'
@@ -133,12 +134,15 @@ function Test-RebootAndRestore {
     if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $checkpoint.SettingsSha256) { throw 'Installed configuration changed after the checkpoint.' }
     $backup = Join-Path $recoveryPath 'data'
     Assert-RecoveryManifest $backup @($checkpoint.DataFiles)
-    $client.DefaultRequestHeaders.Add('X-PlantReport-Request', '1')
+    if (-not $client.DefaultRequestHeaders.Contains('X-PlantReport-Request')) {
+        $client.DefaultRequestHeaders.Add('X-PlantReport-Request', '1')
+    }
     Invoke-TestLogin
     $before = $client.GetStringAsync('http://127.0.0.1:5080/api/system').GetAwaiter().GetResult() | ConvertFrom-Json
     if ($before.machineCode -ne $checkpoint.MachineCode -or $before.version -ne $checkpoint.Version -or
         (Get-RecoverySite) -ne $checkpoint.SiteName) { throw 'Service state changed across reboot.' }
-    Write-Host 'Reboot verified: auto-start, health, application login, version and site settings.'
+    if ($SameBootLab) { Write-Host 'Service restart verified. Actual Windows reboot is not tested.' }
+    else { Write-Host 'Reboot verified: auto-start, health, application login, version and site settings.' }
 
     # Change the disposable database through the app. The restore must undo it.
     $change = @{ siteName = "Recovery checkpoint mutation $([Guid]::NewGuid().ToString('N'))" } | ConvertTo-Json -Compress
@@ -180,7 +184,8 @@ function Test-RebootAndRestore {
     [PSCustomObject]@{
         InstallerSha256 = $installerHash; Version = $checkpoint.Version
         BootUtc = Get-RecoveryBoot; CheckedUtc = [DateTime]::UtcNow.ToString('o')
-        AutomaticServiceStart = 'pass'; AuthenticatedColdRestore = 'pass'
+        AutomaticServiceStart = $(if ($SameBootLab) { 'not tested' } else { 'pass' })
+        AuthenticatedColdRestore = 'pass'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $recoveryPath 'result.json') -Encoding UTF8
     Write-Host "Cold restore verified. Backup retained at $backup; pre-restore test data retained at $parking. Discard the VM after collecting evidence."
 }
