@@ -82,7 +82,9 @@ public static class PdfExporter
                         Cell("Period", ctx.PeriodText);
                         Cell("Filters", ctx.FiltersText);
                         Cell("Records", ctx.Truncated ? $"{result.Rows.Count:N0} of {result.Total:N0} (export limit reached)" : $"{result.Total:N0}");
-                        Cell("Sort", $"{result.TimeColumn ?? result.Columns[0].Name} {(ctx.Request.Ascending ? "ascending" : "descending")}");
+                        var sortColumns = result.SortColumns ?? [result.TimeColumn ?? result.Columns[0].Name];
+                        Cell("Sort", sortColumns.Count == 0 ? "Not ordered" :
+                            $"{string.Join(", ", sortColumns)} {(ctx.Request.Ascending ? "ascending" : "descending")}");
                     });
 
                     if (result.Summary is { Rows.Count: > 0 } summary)

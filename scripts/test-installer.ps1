@@ -6,12 +6,14 @@ param(
     [switch]$DisposableMachine,
     [switch]$RequireSigned,
     [string]$RecoveryDirectory,
-    [switch]$AfterReboot
+    [switch]$AfterReboot,
+    [switch]$VerifyColdRestore
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $DisposableMachine) { throw 'Use a clean, disposable Windows machine.' }
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
+if ($VerifyColdRestore -and ($AfterReboot -or -not $RecoveryDirectory)) { throw '-VerifyColdRestore needs a new -RecoveryDirectory and cannot be combined with -AfterReboot.' }
 if ($AfterReboot -and -not $RecoveryDirectory) { throw '-AfterReboot requires -RecoveryDirectory.' }
 $thumbprint = $env:PLANTREPORT_SIGNING_THUMBPRINT
 function Assert-Signed([string]$Path) {
@@ -101,8 +103,12 @@ if ($RecoveryDirectory) {
         if (Test-Path -LiteralPath $recoveryPath) { throw 'Use a new directory for the recovery checkpoint.' }
         New-Item -ItemType Directory -Path $recoveryPath | Out-Null
     }
+    if ($VerifyColdRestore) {
+        $testPassword = "Synthetic!$([Guid]::NewGuid().ToString('N'))"
+    } else {
     $securePassword = Read-Host 'Enter a test-only password (reuse it after reboot; never use a real password)' -AsSecureString
     $testPassword = [PSCredential]::new('installer-verification', $securePassword).GetNetworkCredential().Password
+    }
 } else {
     $testPassword = "Synthetic!$([Guid]::NewGuid().ToString('N'))"
 }
@@ -142,8 +148,12 @@ try {
 
     if ($RecoveryDirectory) {
         New-RecoveryCheckpoint $before $token
-        Write-Host 'Checkpoint saved. Reboot the disposable VM, then repeat with -AfterReboot and the same test-only password.'
-        return
+        if ($VerifyColdRestore) {
+            Test-RebootAndRestore -SameBootLab
+        } else {
+            Write-Host 'Checkpoint saved. Reboot the disposable VM, then repeat with -AfterReboot and the same test-only password.'
+            return
+        }
     }
 
     Invoke-Setup $uninstaller 'uninstall'

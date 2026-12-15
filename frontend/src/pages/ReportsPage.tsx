@@ -26,9 +26,15 @@ interface ReportOption {
   kind: ReportKind
   table: string
   label: string
+  timeColumns: string[]
+  defaultTimeColumn: string | null
+  userColumn: string | null
+  canSearchText: boolean
+  hasPrimaryKey: boolean
 }
 
 const PAGE_SIZE = 100
+const localDateParam = (value: string | null) => value && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value) ? value : ''
 const optionKey = (option: ReportOption) => `${option.kind}:${option.table}`
 
 export default function ReportsPage() {
@@ -45,8 +51,10 @@ export default function ReportsPage() {
   const [showAll, setShowAll] = useState(false)
   const [database, setDatabase] = useState<string | null>(()=>params.get('database'))
   const [table, setTable] = useState<string | null>(null)
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [initialTimeColumn, setInitialTimeColumn] = useState(() => params.get('timeColumn'))
+  const [timeColumn, setTimeColumn] = useState<string | null>(null)
+  const [from, setFrom] = useState(() => localDateParam(params.get('from')))
+  const [to, setTo] = useState(() => localDateParam(params.get('to')))
   const [user, setUser] = useState('')
   const [search, setSearch] = useState('')
   const [ascending, setAscending] = useState(false)
@@ -69,7 +77,7 @@ export default function ReportsPage() {
     api.get<DatabaseInfo[]>(`/api/databases?connectionId=${encodeURIComponent(connectionId)}`).then((dbs) => {
       if (!active) return
       setDatabases(dbs)
-      setDatabase((db) => dbs.some((item) => item.name === db) ? db : dbs.find((item) => item.looksLikeBdc)?.name ?? null)
+      setDatabase((db) => dbs.some((item) => item.name === db) ? db : dbs.find((item) => item.looksLikeBdc)?.name ?? dbs[0]?.name ?? null)
     }).catch((e: Error) => { if (active) setDbError(e.message) })
     return () => { active = false }
   }, [connectionId, retry])
@@ -81,24 +89,28 @@ export default function ReportsPage() {
     api.get<ReportOption[]>(`/api/reports/options?${params}`).then((items) => {
       if (!active) return
       setOptions(items)
-      const match=items.find(item=>item.table===initialTable||'dbo.'+item.table===initialTable)
-      setTable(match?optionKey(match):initialTable?null:items[0]?optionKey(items[0]):null)
+      const match = items.find(item => item.table === initialTable || item.table === 'dbo.' + initialTable)
+      const next = match ?? (initialTable ? undefined : items[0])
+      setTable(next ? optionKey(next) : null)
+      setTimeColumn(initialTimeColumn && next?.timeColumns.includes(initialTimeColumn) ? initialTimeColumn : next?.defaultTimeColumn ?? null)
     }).catch((e: Error) => { if (active) setSchemaError(e.message) })
     return () => { active = false }
-  }, [connectionId, database, retry, initialTable])
+  }, [connectionId, database, retry, initialTable, initialTimeColumn])
 
   const selected = options?.find((option) => optionKey(option) === table)
   const dbOptions = (databases ?? []).filter((d) => showAll || d.looksLikeBdc || d.name === database).map((d) => d.name)
+  const invalidRange = Boolean(timeColumn && from && to && from >= to)
 
   const buildRequest = (page: number): ReportRequest => ({
     connectionId: connectionId!,
     database: database!,
     kind: selected!.kind,
     table: selected!.table,
-    from: from || null,
-    to: to || null,
-    user: user || null,
-    search: search || null,
+    timeColumn,
+    from: timeColumn && from ? from : null,
+    to: timeColumn && to ? to : null,
+    user: selected!.userColumn && user ? user : null,
+    search: selected!.canSearchText && search ? search : null,
     ascending,
     page,
     pageSize: PAGE_SIZE,
@@ -129,6 +141,15 @@ export default function ReportsPage() {
     }
   }
 
+  const clearFilters = () => {
+    setFrom('')
+    setTo('')
+    setUser('')
+    setSearch('')
+    setAscending(false)
+    setResult(null)
+  }
+
   return (
     <Stack>
       <Title order={2}>Reports</Title>
@@ -141,8 +162,8 @@ export default function ReportsPage() {
           </Group>
         </Alert>
       )}
-      {initialTable && options && options.length>0 && !selected && <Alert>The selected source has no matching report layout. Choose a report explicitly or return to Data Explorer for a generic extract.</Alert>}
-      {database && options?.length === 0 && <Alert>No supported report layouts were found. Open Data Explorer for a generic extract.</Alert>}
+      {initialTable && options && options.length>0 && !selected && <Alert>That table is not available for reporting on this connection. Choose an approved table.</Alert>}
+      {database && options?.length === 0 && <Alert>No reporting tables or views are available in this database.</Alert>}
       <Card withBorder>
         <Stack>
           <SimpleGrid cols={{ base: 1, md: 3 }}>
@@ -152,12 +173,14 @@ export default function ReportsPage() {
               disabled={busy !== null}
               onChange={(value) => {
                 setInitialTable(null)
+                setInitialTimeColumn(null)
                 setConnectionId(value)
                 setDatabase(null)
                 setDatabases(null)
                 setOptions(null)
                 setTable(null)
-                setResult(null)
+                setTimeColumn(null)
+                clearFilters()
                 setDbError(null)
                 setSchemaError(null)
               }}
@@ -168,38 +191,57 @@ export default function ReportsPage() {
               value={database}
               onChange={(v) => {
                 setInitialTable(null)
+                setInitialTimeColumn(null)
                 setDatabase(v)
                 setOptions(null)
                 setTable(null)
                 setSchemaError(null)
-                setResult(null)
+                setTimeColumn(null)
+                clearFilters()
               }}
               placeholder={databases ? 'Select a database' : 'Loading...'}
               disabled={busy !== null || !connectionId}
               searchable
               nothingFoundMessage="No databases found"
             />
-            <Select label="Report type" value={table}
-              data={(options ?? []).map((option) => ({ value: optionKey(option), label: `${option.label} (${option.table})` }))}
-              onChange={(value) => { setTable(value); setResult(null) }}
-              placeholder={database && !options && !schemaError ? 'Checking schema?' : 'Select a report'}
+            <Select label="Report table" value={table} searchable allowDeselect={false}
+              data={(options ?? []).map((option) => ({ value: optionKey(option), label: `${option.table} · ${option.label}` }))}
+              onChange={(value) => {
+                setTable(value)
+                setTimeColumn(options?.find((option) => optionKey(option) === value)?.defaultTimeColumn ?? null)
+                clearFilters()
+              }}
+              placeholder={database && !options && !schemaError ? 'Loading tables…' : 'Find a table or view'}
+              nothingFoundMessage="No matching table or view"
               disabled={busy !== null || !options?.length}
             />
           </SimpleGrid>
-          <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
-            <TextInput type="datetime-local" label="From" value={from} disabled={busy!==null} onChange={(e) => {setFrom(e.currentTarget.value);setResult(null)}} />
-            <TextInput type="datetime-local" label="To" value={to} disabled={busy!==null} onChange={(e) => {setTo(e.currentTarget.value);setResult(null)}} />
-            <TextInput label="User" placeholder="Any" value={user} disabled={busy!==null} onChange={(e) => {setUser(e.currentTarget.value);setResult(null)}} />
-            <TextInput label="Contains text" placeholder="Any" value={search} disabled={busy!==null} onChange={(e) => {setSearch(e.currentTarget.value);setResult(null)}} />
-          </SimpleGrid>
+          {selected && (
+            <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+              {selected.timeColumns.length > 1 && (
+                <Select label="Date/time column" data={selected.timeColumns} value={timeColumn}
+                  allowDeselect={false} disabled={busy !== null}
+                  onChange={(value) => { setTimeColumn(value); setResult(null) }} />
+              )}
+              {timeColumn && <>
+                <TextInput type="datetime-local" label="From" description={timeColumn} value={from} disabled={busy !== null} onChange={(e) => { setFrom(e.currentTarget.value); setResult(null) }} />
+                <TextInput type="datetime-local" label="To" description="End time excluded" value={to} disabled={busy !== null} onChange={(e) => { setTo(e.currentTarget.value); setResult(null) }} />
+              </>}
+              {selected.userColumn && <TextInput label="User" placeholder="Any" value={user} disabled={busy !== null} onChange={(e) => { setUser(e.currentTarget.value); setResult(null) }} />}
+              {selected.canSearchText && <TextInput label="Contains text" placeholder="Any" value={search} disabled={busy !== null} onChange={(e) => { setSearch(e.currentTarget.value); setResult(null) }} />}
+            </SimpleGrid>
+          )}
+          {invalidRange && <Alert color="orange">From must be earlier than To.</Alert>}
+          {selected && !timeColumn && <Text size="sm" c="dimmed">This table has no SQL date/time column; reports are not filtered by date.</Text>}
+          {selected && !selected.hasPrimaryKey && <Text size="sm" c="dimmed">This source has no primary key. Page order can change between reads.</Text>}
           <Group justify="space-between">
             <Group>
-              <Switch label="Oldest first" checked={ascending} disabled={busy!==null} onChange={(e) => {setAscending(e.currentTarget.checked);setResult(null)}} />
+              {timeColumn && <Switch label="Oldest first" checked={ascending} disabled={busy !== null} onChange={(e) => { setAscending(e.currentTarget.checked); setResult(null) }} />}
               <Switch label="Show all databases" checked={showAll} onChange={(e) => setShowAll(e.currentTarget.checked)} />
             </Group>
             <Group>
               {signedInUser?.role === 'Admin' && <PdfLayoutDrawer readOnly={Boolean(license?.readOnly)} />}
-              <Button leftSection={<IconPlayerPlay size={16} />} onClick={() => run(1)} loading={busy === 'run'} disabled={!selected || busy !== null}>
+              <Button leftSection={<IconPlayerPlay size={16} />} onClick={() => run(1)} loading={busy === 'run'} disabled={!selected || invalidRange || busy !== null}>
                 Run report
               </Button>
               <Button
@@ -208,7 +250,7 @@ export default function ReportsPage() {
                 leftSection={<IconFileTypePdf size={16} />}
                 onClick={() => exportAs('pdf')}
                 loading={busy === 'pdf'}
-                disabled={!selected || busy !== null || license?.readOnly}
+                disabled={!selected || invalidRange || busy !== null || license?.readOnly}
               >
                 PDF
               </Button>
@@ -218,7 +260,7 @@ export default function ReportsPage() {
                 leftSection={<IconFileSpreadsheet size={16} />}
                 onClick={() => exportAs('xlsx')}
                 loading={busy === 'xlsx'}
-                disabled={!selected || busy !== null || license?.readOnly}
+                disabled={!selected || invalidRange || busy !== null || license?.readOnly}
               >
                 Excel
               </Button>

@@ -28,8 +28,8 @@ public static class ArchiveReport
             range = new(false,from.UtcDateTime,to.UtcDateTime);
         else
             throw new ExplorerException(400,"Choose either a Machine time range or an Archived time range.");
-        if (range.From >= range.To || range.To-range.From > TimeSpan.FromDays(31))
-            throw new ExplorerException(400,"Select a valid period of at most 31 days.");
+        if (range.From >= range.To)
+            throw new ExplorerException(400,"The end time must be after the start time.");
         return range;
     }
 

@@ -58,16 +58,21 @@ function Trend({rows,column,time,name}:{rows:Row[];column:number;time:number;nam
 }
 
 function ArchiveExport({plan,fields,latestTime}:{plan:Plan;fields:string[];latestTime:unknown}) {
-  const {license} = useSession()
+  const {license,user} = useSession()
+  const navigate = useNavigate()
   const dateInput = (d:Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
   const [clock,setClock] = useState('machine')
   const [from,setFrom] = useState(()=>dateInput(new Date(Date.now()-86400000)))
   const [to,setTo] = useState(()=>dateInput(new Date(Date.now()+60000)))
   // A Z suffix here is only for validating calendar values and duration. Never send a converted value for a machine-clock filter.
   const start = Date.parse(clock==='machine'?from+'Z':from), end = Date.parse(clock==='machine'?to+'Z':to)
-  const valid = Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=31*86400000&&fields.length>0
+  const validDates = Number.isFinite(start)&&Number.isFinite(end)
     && (clock==='machine' ? new Date(start).toISOString().slice(0,16)===from && new Date(end).toISOString().slice(0,16)===to
                           : dateInput(new Date(start))===from && dateInput(new Date(end))===to)
+  const timeError = !validDates ? 'Enter valid start and end dates.'
+    : end<=start ? 'The end time must be after the start time.' : null
+  const fieldError = fields.length===0 ? 'Select at least one column above.' : null
+  const valid = !timeError && !fieldError
   const range = () => clock==='machine' ? {clock,machineFrom:from+':00',machineTo:to+':00',columns:fields}
     : {clock,from:new Date(start).toISOString(),to:new Date(end).toISOString(),columns:fields}
   const suggestedEnd = typeof latestTime==='string' ? Date.parse(latestTime.slice(0,19)+'Z') : NaN
@@ -75,6 +80,17 @@ function ArchiveExport({plan,fields,latestTime}:{plan:Plan;fields:string[];lates
     const until = Math.floor(suggestedEnd/60000)*60000+60000
     setFrom(new Date(until-24*60*60000).toISOString().slice(0,16))
     setTo(new Date(until).toISOString().slice(0,16))
+  }
+  const openSqlReport = () => {
+    const params = new URLSearchParams({
+      connection:plan.source.connection, database:plan.source.database,
+      table:plan.source.schema+'.'+plan.source.table, timeColumn:plan.source.timestamp,
+    })
+    if (clock==='machine' && !timeError) {
+      params.set('from',from)
+      params.set('to',to)
+    }
+    navigate('/reports?'+params.toString())
   }
   const previewKey = JSON.stringify([plan.id,clock,from,to,fields])
   const preview = useMutation({mutationFn:async ()=>({key:previewKey, result:await api.post<{columns:{title:string}[];rows:unknown[][];invalidMachineTimestampsInArchive?:number|null}>(root+'/'+plan.id+'/preview',{...range(),format:'xlsx'})})})
@@ -88,25 +104,32 @@ function ArchiveExport({plan,fields,latestTime}:{plan:Plan;fields:string[];lates
         onChange={value=>{setClock(value);preview.reset();exportRows.reset()}}/>
       {clock==='machine' && Number.isFinite(suggestedEnd) && <Button variant="subtle" size="xs" onClick={useLatest}>Use last machine day</Button>}
     </Group>
-    <Text size="sm" c="dimmed">Reports read saved records even if SQL Server is offline. {clock==='machine'
+    <Text size="sm" c="dimmed">This report reads the local archive only, even if SQL Server is offline. {clock==='machine'
       ? 'Use the date and time displayed by the machine. The original clock is not converted.'
       : 'Filter by when PlantReport stored the rows. Input uses your local time; exports show archived UTC.'} End time is exclusive.</Text>
     <SimpleGrid cols={{base:1,sm:2}}>
       <TextInput type="datetime-local" label={clock==='machine'?'Machine from':'Archived from'} value={from} onChange={e=>setFrom(e.currentTarget.value)}/>
       <TextInput type="datetime-local" label={clock==='machine'?'Machine until':'Archived until'} value={to} onChange={e=>setTo(e.currentTarget.value)}/>
     </SimpleGrid>
+    {(timeError || fieldError) && <Alert color="yellow">{timeError || fieldError}</Alert>}
     <Group>
       <Button variant="light" disabled={!valid||preview.isPending} onClick={()=>preview.mutate()}>Preview</Button>
       <Button disabled={!valid||fields.length>12||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('pdf')}>PDF</Button>
       <Button variant="outline" disabled={!valid||license?.readOnly||exportRows.isPending} onClick={()=>exportRows.mutate('xlsx')}>Excel</Button>
     </Group>
-    <Text size="xs" c="dimmed">Maximum 31 days per request; PDF up to 12 source columns and Excel up to 64. Large exports require a smaller period.</Text>
+    {license?.readOnly && <Text size="xs" c="dimmed">Preview is available, but exports are disabled in read-only mode.</Text>}
+    {fields.length>12 && <Text size="xs" c="dimmed">Select 12 or fewer source columns for PDF, or use Excel.</Text>}
+    <Text size="xs" c="dimmed">If an export has too many records, narrow the period. Preview shows up to 50 matching rows.</Text>
     {preview.error && <Alert color="red">{preview.error.message}</Alert>}
     {visible?.invalidMachineTimestampsInArchive ? <Alert color="yellow">{visible.invalidMachineTimestampsInArchive} rows in this archive lack a valid machine timestamp. Use Archived time to include those rows.</Alert> : null}
     {visible && (visible.rows.length ? <>
       <Text size="xs" c="dimmed">First {visible.rows.length} matching archived rows</Text>
       <ArchiveGrid key={previewKey} rows={visible.rows.map((values,i)=>({id:i,observed:local(String(values[0])),values:values.slice(1).map(show)}))} columns={visible.columns.slice(1).map(c=>c.title)} />
-    </> : <Text size="sm">No archived rows in this period.</Text>)}
+    </> : <Text size="sm">No local archive rows match this period. The original SQL table may still contain records for these dates.</Text>)}
+    {user.role==='Admin' && <Group gap="xs">
+      <Button variant="subtle" size="xs" onClick={openSqlReport}>Open source SQL report</Button>
+      <Text size="xs" c="dimmed">Use this for older records that were not collected into the archive. Requires a SQL connection.</Text>
+    </Group>}
     {exportRows.error && <Alert color="red">{exportRows.error.message}</Alert>}
     {exportRows.data && <Text size="sm" c="teal">{exportRows.data}</Text>}
   </Stack></Card>

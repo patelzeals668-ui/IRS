@@ -15,7 +15,7 @@ public sealed class ReportService(SourceCatalog catalog, ISqlConnectionFactory c
     public async Task<IReadOnlyList<ReportOption>> DiscoverAsync(ExplorerConnection source, string database, CancellationToken ct)
     {
         var tables = await catalog.ListTablesAsync(source, database, ct);
-        return adapters.SelectMany(a => a.Discover(tables)).Distinct().ToList();
+        return ReportCatalog.Describe(tables, adapters);
     }
 
     public async Task<ReportResult> RunAsync(ExplorerConnection source, ReportRequest request, CancellationToken ct, int? maxRowsOverride = null)
@@ -24,11 +24,11 @@ public sealed class ReportService(SourceCatalog catalog, ISqlConnectionFactory c
         var tableName = !string.IsNullOrWhiteSpace(request.Table) ? request.Table : template.DefaultTable
             ?? throw new ArgumentException("A table must be selected for a data log report.");
         var table = await catalog.GetTableAsync(source, request.Database, tableName, ct);
-        var mapping = adapters.SelectMany(a => a.Discover([table])).FirstOrDefault(o => o.Kind == request.Kind);
+        var mapping = ReportCatalog.Describe([table], adapters).FirstOrDefault(o => o.Kind == request.Kind);
         if (mapping is null)
-            throw new ExplorerException(422, "The selected table layout is unsupported for this report type. Use Data Explorer for a generic extract.");
+            throw new ExplorerException(422, "The selected report type does not match this table. Select it again from Reports.");
 
-        var timeCol = template.FindTimeColumn(table);
+        var timeCol = ReportCatalog.ResolveTime(table, mapping, request.TimeColumn);
         var userCol = template.FindUserColumn(table);
         var columns = template.OrderColumns(table, timeCol);
         var (whereSql, parameters) = BuildWhere(request, table, timeCol, userCol);
@@ -36,16 +36,15 @@ public sealed class ReportService(SourceCatalog catalog, ISqlConnectionFactory c
         var direction = request.Ascending ? "ASC" : "DESC";
         var keyColumns = table.Columns.Where(c => c.KeyOrdinal > 0).OrderBy(c => c.KeyOrdinal);
         var orderColumns = (timeCol is null ? keyColumns : keyColumns.Where(c => c.Name != timeCol.Name).Prepend(timeCol)).ToList();
-        if (orderColumns.Count == 0)
-            throw new ExplorerException(422, "This table needs a timestamp or primary key for report paging.");
-
         var pageSize = maxRowsOverride is { } limit ? Math.Clamp(limit, 1, 200_000) : Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = maxRowsOverride is null ? Math.Max(1, request.Page) : 1;
         parameters.Add("offset", (page - 1L) * pageSize);
         parameters.Add("size", pageSize);
 
         var selectList = string.Join(", ", columns.Select(c => SqlIdentifier.Quote(c.Name)));
-        var orderBy = string.Join(", ", orderColumns.Select(c => $"{SqlIdentifier.Quote(c.Name)} {direction}"));
+        // SQL Server requires ORDER BY for OFFSET. A keyless and timeless source has no stable order.
+        var orderBy = orderColumns.Count == 0 ? "(SELECT NULL)"
+            : string.Join(", ", orderColumns.Select(c => $"{SqlIdentifier.Quote(c.Name)} {direction}"));
         var dataSql = $"SELECT {selectList} FROM {from} {whereSql} ORDER BY {orderBy} OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY";
         var countSql = $"SELECT COUNT_BIG(*) FROM {from} {whereSql}";
 
@@ -69,9 +68,9 @@ public sealed class ReportService(SourceCatalog catalog, ISqlConnectionFactory c
 
         var summary = await BuildSummaryAsync(conn, template, table, from, whereSql, parameters, timeout, ct);
         return new ReportResult(
-            mapping.IsBatch ? "Batch Report" : template.Title, request.Database, table.FullName, timeCol?.Name, userCol?.Name,
+            mapping.IsBatch ? $"Batch Report · {table.FullName}" : request.Kind == ReportKind.DataLog ? $"Data Report · {table.FullName}" : template.Title, request.Database, table.FullName, timeCol?.Name, userCol?.Name,
             columns.Select(c => new ReportColumn(c.Name, template.TitleFor(c), Classify(c))).ToList(),
-            rows, total, page, pageSize, summary);
+            rows, total, page, pageSize, summary) { SortColumns = orderColumns.Select(c => c.Name).ToArray() };
     }
 
     private static (string Sql, DynamicParameters Parameters) BuildWhere(ReportRequest request, TableInfo table, ColumnInfo? timeCol, ColumnInfo? userCol)

@@ -1,0 +1,31 @@
+name: Windows reporting installer and cold recovery lab
+on:
+  push:
+    branches: [test/windows-reporting-recovery]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: choco install innosetup --no-progress -y
+      - name: Build unsigned internal test package
+        run: ./scripts/build-release.ps1 -Version 1.0.0
+      - name: Verify installation, service restart, cold restore and uninstall
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'PlantReportLabRecovery'
+          ./scripts/test-installer.ps1 -Installer ./artifacts/PlantReport-Setup-1.0.0.exe -DisposableMachine -VerifyColdRestore -RecoveryDirectory $evidence
+          $report = Get-Content -Raw -LiteralPath (Join-Path $evidence 'result.json') | ConvertFrom-Json
+          if ($report.AuthenticatedColdRestore -ne 'pass' -or $report.AutomaticServiceStart -ne 'not tested') { throw 'Unexpected recovery evidence.' }
+          $report | ConvertTo-Json

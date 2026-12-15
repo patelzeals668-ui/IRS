@@ -70,6 +70,30 @@ public class MachineTimeTests
         Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { From=DateTimeOffset.UtcNow }));
         Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { MachineFrom="2024-01-01T00:00:00+02:00" }));
         Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { MachineFrom="2024-02-30T00:00:00" }));
-        Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { MachineTo="2024-03-01T00:00:00" }));
+        Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { MachineTo=request.MachineFrom }));
+        Assert.Throws<ExplorerException>(()=>ArchiveReport.Range(request with { MachineTo="2023-12-31T00:00:00" }));
+    }
+
+    [Fact]
+    public void MultiMonthMachineRangeUsesHistoricalTimestampsForPreviewAndExports()
+    {
+        using var data = new TempAppData();
+        var db = new Archive(data.Paths);
+        var archived = DateTimeOffset.Parse("2026-12-15T00:00:00Z",System.Globalization.CultureInfo.InvariantCulture);
+        db.SetActive(Plan);
+        db.Commit(Plan,db.State("a"),
+        [
+            "[\"2023-10-31T23:59:59\",1]",
+            "[\"2023-11-01T00:00:00\",2]",
+            "[\"2023-12-31T23:59:59\",3]",
+            "[\"2024-01-01T00:00:00\",4]",
+        ],4,archived);
+        var request = new ArchiveExportRequest("xlsx",null,null,["Reading"],"machine",
+            "2023-11-01T00:00:00","2024-01-01T00:00:00");
+        Assert.Equal(new long[] {2,3},ArchiveReport.Build(db,Plan,request,preview:true).Rows.Select(r=>Assert.IsType<long>(r[2])));
+        Assert.Equal(new long[] {2,3},ArchiveReport.Build(db,Plan,request).Rows.Select(r=>Assert.IsType<long>(r[2])));
+        Assert.Equal(new long[] {2,3},ArchiveReport.Build(db,Plan,request with { Format="pdf" }).Rows.Select(r=>Assert.IsType<long>(r[2])));
+        Assert.Empty(ArchiveReport.Build(db,Plan,new("xlsx",new DateTimeOffset(2023,11,1,0,0,0,TimeSpan.Zero),
+            new DateTimeOffset(2024,1,1,0,0,0,TimeSpan.Zero),["Reading"],"archive")).Rows);
     }
 }
