@@ -138,6 +138,25 @@ for (const target of targets) {
     await checkExport('/api/reports/export', { report }, target.kind, format)
   }
 }
+const recipe = options.find((option) => option.table === 'dbo.Demo_Recipe')
+assert.equal(recipe?.kind, 'DataLog')
+assert.deepEqual(recipe.timeColumns, [])
+assert.equal(recipe.canSearchText, true)
+assert.ok(!options.some((option) => option.table === 'dbo.Users'))
+const recipeReport = { connectionId: id, database, kind: recipe.kind, table: recipe.table, search: 'Recipe B' }
+const recipeRows = await json(request, '/api/reports/query', post(recipeReport))
+assert.equal(recipeRows.total, 1)
+assert.equal(recipeRows.rows[0][0], 'Recipe B')
+await request('/api/reports/query', post({ ...recipeReport, timeColumn: 'RecipeName' }, 400))
+const batch = { connectionId: id, database, kind: 'DataLog', table: 'dbo.BatchHeader_00', timeColumn: 'TimeStamp',
+  from: '2023-11-12T06:00', to: '2023-11-12T06:08', ascending: true }
+const batchRows = await json(request, '/api/reports/query', post(batch))
+assert.equal(batchRows.timeColumn, 'TimeStamp')
+assert.equal(batchRows.total, 2)
+for (const format of ['pdf', 'xlsx']) {
+  await checkExport('/api/reports/export', { report: recipeReport }, 'generic-recipe', format)
+  await checkExport('/api/reports/export', { report: batch }, 'filtered-batch', format)
+}
 for (const format of ['pdf', 'xlsx']) {
   await checkExport(`${registry}/${id}/export`, selection, 'explorer', format)
 }

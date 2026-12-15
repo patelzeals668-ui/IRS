@@ -33,6 +33,32 @@ public class ReportTemplateTests
         Assert.Null(ReportTemplate.DataLog.FindUserColumn(table));
     }
 
+    [Fact]
+    public void DiscoveryKeepsSpecializedReportsAndIncludesAllOtherScopedTables()
+    {
+        var batch = new TableInfo("dbo", "BatchHeader_00", 2,
+            [new("Id", "int", false, 1) { KeyOrdinal = 1 }, new("Time", "datetime", false, 2),
+             new("BatchStartTime", "datetime2", false, 3), new("BatchNumber", "nvarchar", false, 4)]);
+        var recipe = new TableInfo("ops", "Demo_Recipe", 0, [new("Name", "nvarchar", true, 1)]);
+        var alarm = new TableInfo("dbo", "AlarmServer", 3,
+            [new("ActiveTime", "datetime", false, 1), new("Text", "nvarchar", true, 2)]);
+        var samples = new TableInfo("ops", "Readings", 1, [new("LoggedAt", "datetime2", false, 1), new("Value", "float", true, 2)]);
+        var options = ReportCatalog.Describe([AuditLog(), alarm, batch, recipe, samples], [new BeijerReportAdapter()]);
+        Assert.Equal(5, options.Count);
+        Assert.Contains(options, o => o.Table == "dbo.AuditLog" && o.Kind == ReportKind.AuditTrail && o.UserColumn == "UserName");
+        Assert.Contains(options, o => o.Table == "dbo.AlarmServer" && o.Kind == ReportKind.Alarms);
+        Assert.Contains(options, o => o.Table == "ops.Demo_Recipe" && o.Kind == ReportKind.DataLog &&
+            o.TimeColumns.Count == 0 && o.CanSearchText && !o.HasPrimaryKey);
+        Assert.Contains(options, o => o.Table == "ops.Readings" && o.DefaultTimeColumn == "LoggedAt" && !o.CanSearchText);
+        var selected = Assert.Single(options, o => o.Table == batch.FullName);
+        Assert.True(selected.IsBatch);
+        Assert.True(selected.HasPrimaryKey);
+        Assert.Equal(["Time", "BatchStartTime"], selected.TimeColumns);
+        Assert.Equal("BatchStartTime", ReportCatalog.ResolveTime(batch, selected, null)?.Name);
+        Assert.Equal("Time", ReportCatalog.ResolveTime(batch, selected, "Time")?.Name);
+        Assert.Throws<ArgumentException>(() => ReportCatalog.ResolveTime(batch, selected, "BatchNumber"));
+    }
+
     [Theory]
     [InlineData("AuditLog", "[AuditLog]")]
     [InlineData("Weird]Name", "[Weird]]Name]")]

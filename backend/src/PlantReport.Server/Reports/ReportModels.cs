@@ -12,6 +12,7 @@ public sealed record ReportRequest
     public ReportKind Kind { get; init; }
     /// <summary>Required for DataLog; optional override for the other kinds.</summary>
     public string? Table { get; init; }
+    public string? TimeColumn { get; init; }
     public DateTime? From { get; init; }
     public DateTime? To { get; init; }
     public string? User { get; init; }
@@ -38,6 +39,7 @@ public sealed record ReportResult(
     int PageSize,
     ReportSummary? Summary)
 {
+    public IReadOnlyList<string>? SortColumns { get; init; }
     public long? InvalidMachineTimestampsInArchive { get; init; }
 }
 

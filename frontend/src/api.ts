@@ -122,6 +122,7 @@ export interface ReportRequest {
   database: string
   kind: ReportKind
   table?: string | null
+  timeColumn?: string | null
   from?: string | null
   to?: string | null
   user?: string | null
