@@ -180,7 +180,7 @@ The system supports a trial period and licensed operation.
 
 - 45-day trial starts on first successful administrator setup
 - trial status is shown in the UI
-- exports may be watermarked or subject to the configured read-only behavior after expiry
+- Excel exports carry a trial notice; PDFs do not. Exports remain subject to the read-only behavior after expiry.
 
 ### Licensed mode
 
