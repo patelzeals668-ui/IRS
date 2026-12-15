@@ -29,3 +29,6 @@ jobs:
           $report = Get-Content -Raw -LiteralPath (Join-Path $evidence 'result.json') | ConvertFrom-Json
           if ($report.AuthenticatedColdRestore -ne 'pass' -or $report.AutomaticServiceStart -ne 'not tested') { throw 'Unexpected recovery evidence.' }
           $report | ConvertTo-Json
+          # Robocopy returns 1 when it copies files successfully. The lab script
+          # already rejects copy errors and the result assertions above must pass.
+          exit 0
