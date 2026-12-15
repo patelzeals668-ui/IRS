@@ -41,12 +41,6 @@ public static class PdfExporter
                 page.Margin(28);
                 page.DefaultTextStyle(x => x.FontSize(fontSize));
 
-                if (ctx.Trial)
-                {
-                    page.Foreground().AlignCenter().AlignMiddle().Rotate(-30)
-                        .Text("TRIAL VERSION").FontSize(72).Bold().FontColor(Colors.Red.Lighten4);
-                }
-
                 page.Header().Column(col =>
                 {
                     if (logo is not null)
@@ -138,8 +132,6 @@ public static class PdfExporter
                         {
                             t.DefaultTextStyle(x => x.FontSize(7).FontColor(Colors.Grey.Darken1));
                             t.Span($"PlantReport {ctx.AppVersion}");
-                            if (ctx.Trial)
-                                t.Span("  -  TRIAL VERSION, NOT FOR PRODUCTION USE").FontColor(Colors.Red.Medium).SemiBold();
                         });
                         if (layout.ShowPageNumbers) row.RelativeItem().AlignRight().Text(t =>
                         {

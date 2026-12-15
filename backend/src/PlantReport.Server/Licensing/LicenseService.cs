@@ -19,7 +19,7 @@ public sealed record LicenseStatus(
     string Message, DateTimeOffset? TrialStartedUtc = null);
 
 /// <summary>
-/// Trial: 45 days from initial setup, with exports watermarked. Licensed: a signed license key bound to this machine.
+/// Trial: 45 days from initial setup, with Excel exports marked as trial. Licensed: a signed license key bound to this machine.
 /// When a trial or license expires the app becomes read-only (on-screen preview still works); it never locks users out.
 /// </summary>
 public sealed class LicenseService(SettingsStore settings, AppPaths paths, IConfiguration config, TimeProvider time)

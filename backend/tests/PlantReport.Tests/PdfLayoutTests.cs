@@ -58,6 +58,21 @@ public class PdfLayoutTests
     }
 
     [Fact]
+    public void ActiveTrialCanRenderMultiPagePdf()
+    {
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        var rows = Enumerable.Range(1, 140).Select(x => new object?[] { $"Sample reading {x}" }).ToArray();
+        var report = new ReportResult("Trial PDF verification", "Fixture", "Samples", null, null,
+            [new("Value", "Value", "text")], rows, rows.Length, rows.Length, rows.Length, null);
+        var context = new ExportContext(new ReportRequest { Database = report.Database, Kind = ReportKind.DataLog },
+            report, "Fixture", "Test Operator", new DateTime(2026, 12, 15), true, "1.0");
+        var pdf = PdfExporter.Render(context, new PdfLayout(HeaderShowPageNumbers: true));
+        Assert.Equal("%PDF-", System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0, 5)));
+        if (Environment.GetEnvironmentVariable("PLANTREPORT_TRIAL_PDF_TEST_OUTPUT") is { Length: > 0 } output)
+            File.WriteAllBytes(output, pdf);
+    }
+
+    [Fact]
     public void IndependentHeaderAndFooterFields()
     {
         var layout = new PdfLayout(
